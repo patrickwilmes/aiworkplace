@@ -37,6 +37,11 @@ export function SetupPage() {
               ))}
             </ul>
           </section>
+          {data.jira.lastSync && !data.jira.lastSync.ok && (
+            <p role="alert" className="rounded-[var(--radius)] border border-destructive p-3 text-sm text-destructive">
+              Jira: {data.jira.lastSync.message}
+            </p>
+          )}
           <section aria-label="Features">
             <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Features</h2>
             <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
@@ -46,6 +51,7 @@ export function SetupPage() {
                   <div>
                     <p className="text-sm font-medium">{f.feature}</p>
                     {f.reason && <p className="text-sm text-muted-foreground">{f.reason}</p>}
+                    {f.feature === 'jira' && data.jira.lastSync?.ok && <p className="text-sm text-muted-foreground">Last sync: {data.jira.lastSync.message}</p>}
                   </div>
                 </li>
               ))}

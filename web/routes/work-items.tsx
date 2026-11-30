@@ -107,6 +107,7 @@ export function WorkItemsPage() {
                       <Link to="/work-items/$id" params={{ id: String(i.id) }} className="flex items-baseline gap-3 px-3 py-2 hover:bg-muted">
                         <span className="font-mono text-sm">{i.key}</span>
                         <span className="flex-1 truncate">{i.title}</span>
+                        {i.jiraStatus && <Badge variant="outline" title="Jira status (read-only)">Jira: {i.jiraStatus}</Badge>}
                         <span className="text-xs text-muted-foreground">{ago(i.lastActivityAt)}</span>
                       </Link>
                     </li>
@@ -169,7 +170,9 @@ export function WorkItemDetailPage({ id }: { id: string }) {
             {WORK_ITEM_STATUSES.map((s) => <option key={s}>{s}</option>)}
           </Select>
         </Field>
-        <Field label="Jira key"><Input name="jiraKey" defaultValue={data.jiraKey ?? ''} /></Field>
+        <Field label="Jira key" hint={data.jiraStatus ? `Jira status: ${data.jiraStatus} (read-only, from the last sync)` : undefined}>
+          <Input name="jiraKey" defaultValue={data.jiraKey ?? ''} />
+        </Field>
         {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
         <div className="flex gap-2 sm:col-span-2">
           <Button type="submit" disabled={save.isPending}>Save</Button>

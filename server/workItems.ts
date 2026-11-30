@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { CreateWorkItemBody, UpdateWorkItemBody, WorkItem } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
 import { workItems } from './db/schema.ts';
+import { jiraStatusMap } from './inbox.ts';
 
 export class DuplicateKeyError extends Error {
   constructor(readonly key: string) {
@@ -9,18 +10,26 @@ export class DuplicateKeyError extends Error {
   }
 }
 
-const toWorkItem = (r: typeof workItems.$inferSelect): WorkItem => r as WorkItem;
+type Row = typeof workItems.$inferSelect;
+const toWorkItem = (r: Row, jira?: Map<string, string>): WorkItem =>
+  ({ ...r, jiraStatus: (r.jiraKey && jira?.get(r.jiraKey.toLowerCase())) || null }) as WorkItem;
+const withJira = (d: Db, rows: Row[]): WorkItem[] => {
+  const jira = jiraStatusMap(d, rows.flatMap((r) => (r.jiraKey ? [r.jiraKey] : [])));
+  return rows.map((r) => toWorkItem(r, jira));
+};
+const withJiraOne = (d: Db, r: Row): WorkItem => withJira(d, [r])[0]!;
 
-export function listWorkItems({ db }: Db): WorkItem[] {
-  return db.select().from(workItems).orderBy(sql`${workItems.lastActivityAt} desc`).all().map(toWorkItem);
+export function listWorkItems(d: Db): WorkItem[] {
+  return withJira(d, d.db.select().from(workItems).orderBy(sql`${workItems.lastActivityAt} desc`).all());
 }
 
-export function getWorkItem({ db }: Db, id: number): WorkItem | null {
-  const r = db.select().from(workItems).where(eq(workItems.id, id)).get();
-  return r ? toWorkItem(r) : null;
+export function getWorkItem(d: Db, id: number): WorkItem | null {
+  const r = d.db.select().from(workItems).where(eq(workItems.id, id)).get();
+  return r ? withJiraOne(d, r) : null;
 }
 
-export function createWorkItem({ db }: Db, body: CreateWorkItemBody, now = Date.now()): WorkItem {
+export function createWorkItem(d: Db, body: CreateWorkItemBody, now = Date.now()): WorkItem {
+  const { db } = d;
   const dup = db.select({ id: workItems.id }).from(workItems)
     .where(sql`lower(${workItems.key}) = lower(${body.key})`).get();
   if (dup) throw new DuplicateKeyError(body.key);
@@ -33,15 +42,16 @@ export function createWorkItem({ db }: Db, body: CreateWorkItemBody, now = Date.
     updatedAt: now,
     lastActivityAt: now,
   }).returning().get();
-  return toWorkItem(row);
+  return withJiraOne(d, row);
 }
 
-export function updateWorkItem({ db }: Db, id: number, body: UpdateWorkItemBody, now = Date.now()): WorkItem | null {
+export function updateWorkItem(d: Db, id: number, body: UpdateWorkItemBody, now = Date.now()): WorkItem | null {
+  const { db } = d;
   const patch = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
   const row = db.update(workItems)
     .set({ ...patch, updatedAt: now, lastActivityAt: now })
     .where(eq(workItems.id, id)).returning().get();
-  return row ? toWorkItem(row) : null;
+  return row ? withJiraOne(d, row) : null;
 }
 
 export function deleteWorkItem({ db }: Db, id: number): boolean {

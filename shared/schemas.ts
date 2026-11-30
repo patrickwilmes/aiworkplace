@@ -25,6 +25,8 @@ export const Settings = z.object({
   projectsRoot: z.string().min(1),
   gitlabHosts: z.array(z.string().min(1)),
   jiraHost: z.string(),
+  /** Jira Cloud uses email + API token (Basic). Leave empty for a self-hosted bearer PAT. */
+  jiraEmail: z.string(),
   jiraJql: z.string().min(1),
   launchTerminal: ArgvTemplate,
   launchClaude: ArgvTemplate,
@@ -68,7 +70,12 @@ export type FeatureState = z.infer<typeof FeatureState>;
 
 export const SetupResponse = z.object({
   tools: z.array(ToolCheck),
-  jira: z.object({ configured: z.boolean(), tokenSet: z.boolean() }),
+  jira: z.object({
+    configured: z.boolean(),
+    tokenSet: z.boolean(),
+    /** Outcome of the most recent sync attempt this session; null if none yet. */
+    lastSync: z.object({ ok: z.boolean(), message: z.string(), at: z.number() }).nullable(),
+  }),
   features: z.array(FeatureState),
 });
 export type SetupResponse = z.infer<typeof SetupResponse>;
@@ -93,6 +100,8 @@ export const WorkItem = z.object({
   title: z.string(),
   status: WorkItemStatus,
   jiraKey: z.string().nullable(),
+  /** Jira status snapshot of the linked Ticket, for information only. */
+  jiraStatus: z.string().nullable(),
   notesMd: z.string(),
   specPath: z.string().nullable(),
   createdAt: z.number(),
@@ -200,3 +209,22 @@ export const ScanResult = z.object({
   repositories: z.array(RepositoryInfo),
 });
 export type ScanResult = z.infer<typeof ScanResult>;
+
+// ---------- Jira Inbox (ticket 015) ----------
+
+export const InboxTicket = z.object({
+  key: z.string(),
+  summary: z.string(),
+  status: z.string(),
+  url: z.string(),
+  fetchedAt: z.number(),
+});
+export type InboxTicket = z.infer<typeof InboxTicket>;
+
+export const InboxResponse = z.object({
+  tickets: z.array(InboxTicket),
+  lastSync: z.object({ ok: z.boolean(), message: z.string(), at: z.number() }).nullable(),
+});
+export type InboxResponse = z.infer<typeof InboxResponse>;
+
+export const LinkTicketBody = z.object({ workItemId: z.number().int() });

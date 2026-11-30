@@ -33,6 +33,7 @@ export async function checkSetup(
   deps: SetupDeps,
   settings: Settings,
   jiraTokenSet: boolean,
+  lastJiraSync: SetupResponse['jira']['lastSync'] = null,
 ): Promise<SetupResponse> {
   const [git, code, glabV, ghV] = await Promise.all([
     simpleVersion(deps.runner, 'git'),
@@ -75,5 +76,5 @@ export async function checkSetup(
     { feature: 'jira', available: jiraReason === null, reason: jiraReason },
   ];
 
-  return { tools, jira: { configured: jiraConfigured, tokenSet: jiraTokenSet }, features };
+  return { tools, jira: { configured: jiraConfigured, tokenSet: jiraTokenSet, lastSync: lastJiraSync }, features };
 }

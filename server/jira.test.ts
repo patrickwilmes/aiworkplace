@@ -1,0 +1,192 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createJiraClient, JiraError, normalizeHost, type JiraClient, type JiraTicket } from './jira.ts';
+import { HOST, testApp } from './testutil.ts';
+
+type Call = { url: string; method: string; headers: Record<string, string> };
+function fakeFetch(pages: Array<{ status?: number; body?: unknown; text?: string } | Error>) {
+  const calls: Call[] = [];
+  let i = 0;
+  const fn = async (url: string, init: { method: 'GET'; headers: Record<string, string> }) => {
+    calls.push({ url, method: init.method, headers: init.headers });
+    const p = pages[Math.min(i++, pages.length - 1)]!;
+    if (p instanceof Error) throw p;
+    return new Response(p.text ?? JSON.stringify(p.body ?? {}), { status: p.status ?? 200 });
+  };
+  return { fn, calls };
+}
+const issue = (key: string, summary = `S ${key}`, status = 'To Do') => ({ key, fields: { summary, status: { name: status } } });
+
+describe('read-only guarantee', () => {
+  it('source contains no write verbs and a single hardcoded GET call site', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, 'jira.ts'), 'utf8');
+    expect(src).not.toMatch(/['"`](POST|PUT|PATCH|DELETE)['"`]/i);
+    expect(src.match(/method:/g)).toHaveLength(2); // the init type + the one call
+    expect(src).toMatch(/method: 'GET'/);
+  });
+
+  it('only issues GET requests, including when paginating', async () => {
+    const f = fakeFetch([{ body: { issues: [issue('A-1')], nextPageToken: 't2' } }, { body: { issues: [issue('A-2')] } }]);
+    await createJiraClient({ host: 'x.atlassian.net', email: 'me@x.com', token: 'tok' }, f.fn).search('project = A');
+    expect(f.calls.length).toBe(2);
+    expect(f.calls.every((c) => c.method === 'GET')).toBe(true);
+  });
+});
+
+describe('jira client', () => {
+  it('Jira Cloud: basic auth, search/jql, follows nextPageToken', async () => {
+    const f = fakeFetch([{ body: { issues: [issue('A-1', 'One', 'In Progress')], nextPageToken: 'p2' } }, { body: { issues: [issue('A-2')] } }]);
+    const out = await createJiraClient({ host: 'https://x.atlassian.net/', email: 'me@x.com', token: 'tok' }, f.fn).search('assignee = currentUser()');
+    expect(out.map((t) => t.key)).toEqual(['A-1', 'A-2']);
+    expect(out[0]).toEqual({ key: 'A-1', summary: 'One', status: 'In Progress' });
+    expect(f.calls[0]!.url).toMatch(/^https:\/\/x\.atlassian\.net\/rest\/api\/3\/search\/jql\?jql=assignee%20%3D%20currentUser\(\)/);
+    expect(f.calls[1]!.url).toContain('nextPageToken=p2');
+    expect(f.calls[0]!.headers.authorization).toBe(`Basic ${Buffer.from('me@x.com:tok').toString('base64')}`);
+  });
+
+  it('self-hosted: bearer auth, v2 search, startAt pagination until total', async () => {
+    const f = fakeFetch([{ body: { issues: [issue('B-1'), issue('B-2')], total: 3 } }, { body: { issues: [issue('B-3')], total: 3 } }]);
+    const out = await createJiraClient({ host: 'jira.corp.example', email: '', token: 'pat' }, f.fn).search('x');
+    expect(out.map((t) => t.key)).toEqual(['B-1', 'B-2', 'B-3']);
+    expect(f.calls[0]!.url).toContain('/rest/api/2/search?');
+    expect(f.calls[1]!.url).toContain('startAt=2');
+    expect(f.calls[0]!.headers.authorization).toBe('Bearer pat');
+  });
+
+  it('classifies auth, http, network and non-JSON failures', async () => {
+    const conn = { host: 'h.example', email: '', token: 't' };
+    const run = (p: Parameters<typeof fakeFetch>[0][number]) => createJiraClient(conn, fakeFetch([p]).fn).search('x');
+    await expect(run({ status: 401 })).rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('401') });
+    await expect(run({ status: 403 })).rejects.toMatchObject({ kind: 'auth' });
+    await expect(run({ status: 500 })).rejects.toMatchObject({ kind: 'http' });
+    await expect(run(new Error('ENOTFOUND'))).rejects.toMatchObject({ kind: 'network' });
+    await expect(run({ text: '<html>login</html>' })).rejects.toMatchObject({ kind: 'http' });
+  });
+
+  it('never puts the token in an error message', async () => {
+    const e = await createJiraClient({ host: 'h', email: '', token: 'SECRET-TOKEN' }, fakeFetch([{ status: 401 }]).fn).search('x').catch((x) => x);
+    expect(e).toBeInstanceOf(JiraError);
+    expect(e.message).not.toContain('SECRET-TOKEN');
+  });
+
+  it('normalizes hosts and rejects an empty one', () => {
+    expect(normalizeHost(' https://a.b/ ')).toBe('a.b');
+    expect(() => createJiraClient({ host: ' ', email: '', token: 't' })).toThrow(JiraError);
+  });
+});
+
+describe('inbox API', () => {
+  let close: (() => Promise<unknown>) | undefined;
+  afterEach(async () => close?.());
+
+  async function boot(initial: JiraTicket[] | Error = []) {
+    const state = { result: initial as JiraTicket[] | Error, conns: [] as unknown[] };
+    const jiraClient = (conn: unknown): JiraClient => {
+      state.conns.push(conn);
+      return { search: async () => { if (state.result instanceof Error) throw state.result; return state.result; } };
+    };
+    const t = await testApp({ jiraClient });
+    close = () => t.app.close();
+    const call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
+      t.app.inject({ method, url, headers: HOST, payload });
+    const configure = async () => {
+      const s = (await call('GET', '/api/settings')).json();
+      await call('PUT', '/api/settings', { ...s, jiraTokenSet: undefined, jiraHost: 'jira.example.com', jiraEmail: 'me@example.com' });
+      await call('PUT', '/api/settings/jira-token', { token: 'tok' });
+    };
+    return { call, state, configure };
+  }
+  const T = (key: string, status = 'To Do'): JiraTicket => ({ key, summary: `Summary of ${key}`, status });
+
+  it('refuses to sync until host and token are set', async () => {
+    const { call } = await boot();
+    const res = await call('POST', '/api/inbox/sync');
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('jira_not_configured');
+  });
+
+  it('syncs with the configured JQL/credentials and lists tickets with browse URLs', async () => {
+    const { call, state, configure } = await boot([T('P-1'), T('P-2')]);
+    await configure();
+    const res = (await call('POST', '/api/inbox/sync')).json();
+    expect(res.tickets.map((t: { key: string }) => t.key)).toEqual(['P-1', 'P-2']);
+    expect(res.tickets[0].url).toBe('https://jira.example.com/browse/P-1');
+    expect(state.conns[0]).toMatchObject({ host: 'jira.example.com', email: 'me@example.com', token: 'tok' });
+    expect((await call('GET', '/api/inbox')).json().tickets).toHaveLength(2);
+  });
+
+  it('creating a Work Item moves the ticket out of the Inbox and shows its Jira status', async () => {
+    const { call, state, configure } = await boot([T('P-1', 'In Review'), T('P-2')]);
+    await configure();
+    await call('POST', '/api/inbox/sync');
+    const created = await call('POST', '/api/inbox/P-1/create-work-item');
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ key: 'P-1', jiraKey: 'P-1', title: 'Summary of P-1', jiraStatus: 'In Review', status: 'Specifying' });
+    expect((await call('GET', '/api/inbox')).json().tickets.map((t: { key: string }) => t.key)).toEqual(['P-2']);
+    // Status is informational and follows the next sync; the Work Item status is untouched.
+    state.result = [T('P-1', 'Done'), T('P-2')];
+    await call('POST', '/api/inbox/sync');
+    const item = (await call('GET', `/api/work-items/${created.json().id}`)).json();
+    expect(item).toMatchObject({ jiraStatus: 'Done', status: 'Specifying' });
+  });
+
+  it('create-work-item reports a key clash with a pointer to linking', async () => {
+    const { call, configure } = await boot([T('P-1')]);
+    await configure();
+    await call('POST', '/api/work-items', { key: 'P-1', title: 'local' });
+    await call('POST', '/api/inbox/sync');
+    const res = await call('POST', '/api/inbox/P-1/create-work-item');
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toMatch(/Link the ticket/);
+  });
+
+  it('links a ticket to an existing Work Item', async () => {
+    const { call, configure } = await boot([T('P-3', 'Blocked')]);
+    await configure();
+    const wi = (await call('POST', '/api/work-items', { key: 'local-1', title: 'mine' })).json();
+    await call('POST', '/api/inbox/sync');
+    const res = await call('POST', '/api/inbox/P-3/link', { workItemId: wi.id });
+    expect(res.json()).toMatchObject({ jiraKey: 'P-3', jiraStatus: 'Blocked' });
+    expect((await call('GET', '/api/inbox')).json().tickets).toEqual([]);
+    expect((await call('POST', '/api/inbox/P-3/link', { workItemId: 999 })).statusCode).toBe(404);
+    expect((await call('POST', '/api/inbox/NOPE-1/link', { workItemId: wi.id })).statusCode).toBe(404);
+  });
+
+  it('dismissals persist across syncs; tickets no longer returned leave the Inbox', async () => {
+    const { call, state, configure } = await boot([T('P-1'), T('P-2')]);
+    await configure();
+    await call('POST', '/api/inbox/sync');
+    expect((await call('POST', '/api/inbox/P-1/dismiss')).json().tickets.map((t: { key: string }) => t.key)).toEqual(['P-2']);
+    await call('POST', '/api/inbox/sync');
+    expect((await call('GET', '/api/inbox')).json().tickets.map((t: { key: string }) => t.key)).toEqual(['P-2']);
+    state.result = [T('P-1')]; // P-2 resolved in Jira
+    await call('POST', '/api/inbox/sync');
+    expect((await call('GET', '/api/inbox')).json().tickets).toEqual([]);
+    expect((await call('POST', '/api/inbox/GONE-1/dismiss')).statusCode).toBe(404);
+  });
+
+  it('surfaces auth failures in Setup and keeps the previous Inbox', async () => {
+    const { call, state, configure } = await boot([T('P-1')]);
+    await configure();
+    await call('POST', '/api/inbox/sync');
+    expect((await call('GET', '/api/setup')).json().jira.lastSync).toMatchObject({ ok: true });
+
+    state.result = new JiraError('Jira rejected the credentials (HTTP 401). Check the API token and email in Settings.', 'auth');
+    const res = await call('POST', '/api/inbox/sync');
+    expect(res.statusCode).toBe(502);
+    expect(res.json().message).toMatch(/rejected the credentials/);
+    expect((await call('GET', '/api/setup')).json().jira.lastSync).toMatchObject({ ok: false, message: expect.stringMatching(/401/) });
+    expect((await call('GET', '/api/inbox')).json().tickets).toHaveLength(1);
+    expect((await call('GET', '/api/inbox')).json().lastSync.ok).toBe(false);
+  });
+
+  it('wraps unexpected errors without leaking the token', async () => {
+    const { call, state, configure } = await boot(new Error('boom'));
+    await configure();
+    const res = await call('POST', '/api/inbox/sync');
+    expect(res.statusCode).toBe(502);
+    expect(res.body).not.toContain('"tok"');
+    void state;
+  });
+});

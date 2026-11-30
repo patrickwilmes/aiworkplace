@@ -5,6 +5,7 @@ import {
   Link, Outlet, RouterProvider, createRootRoute, createRoute, createRouter,
 } from '@tanstack/react-router';
 import { useLiveUpdates } from './lib/live';
+import { InboxPage } from './routes/inbox';
 import { RepositoriesPage } from './routes/repositories';
 import { SettingsPage } from './routes/settings';
 import { SetupPage } from './routes/setup';
@@ -23,6 +24,7 @@ function Root() {
         <nav aria-label="Main" className="mx-auto flex max-w-4xl items-center gap-1 px-4 py-2">
           <span className="mr-3 font-semibold">AI Workplace</span>
           <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium' }} activeOptions={{ exact: true }}>Work Items</Link>
+          <Link to="/inbox" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Inbox</Link>
           <Link to="/repositories" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Repositories</Link>
           <Link to="/settings" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Settings</Link>
           <Link to="/setup" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Setup</Link>
@@ -45,11 +47,12 @@ const detailRoute = createRoute({
     return <WorkItemDetailPage key={id} id={id} />;
   },
 });
+const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: InboxPage });
 const reposRoute = createRoute({ getParentRoute: () => rootRoute, path: '/repositories', component: RepositoriesPage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, detailRoute, reposRoute, settingsRoute, setupRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, detailRoute, inboxRoute, reposRoute, settingsRoute, setupRoute]),
 });
 
 declare module '@tanstack/react-router' {

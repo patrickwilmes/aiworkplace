@@ -12,6 +12,7 @@ export function defaultSettings(): Settings {
     projectsRoot: path.join(os.homedir(), 'projects'),
     gitlabHosts: [],
     jiraHost: '',
+    jiraEmail: '',
     jiraJql: DEFAULT_JQL,
     launchTerminal: ['open', '-a', 'Terminal', '{path}'],
     launchClaude: ['open', '-a', 'Terminal', '{path}'],

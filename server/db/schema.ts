@@ -28,3 +28,15 @@ export const todos = sqliteTable('todos', {
   done: integer('done', { mode: 'boolean' }).notNull().default(false),
   order: integer('order').notNull(),
 });
+
+/** Cached Jira ticket snapshots: the only forge-like data we persist, since Jira has no local source. */
+export const inboxTickets = sqliteTable('inbox_tickets', {
+  key: text('key').primaryKey(),
+  summary: text('summary').notNull(),
+  status: text('status').notNull(),
+  url: text('url').notNull(),
+  dismissed: integer('dismissed', { mode: 'boolean' }).notNull().default(false),
+  /** True while the ticket was returned by the most recent successful sync. */
+  seen: integer('seen', { mode: 'boolean' }).notNull().default(true),
+  fetchedAt: integer('fetched_at').notNull(),
+});

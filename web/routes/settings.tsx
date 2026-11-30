@@ -64,6 +64,7 @@ export function SettingsPage() {
       projectsRoot: String(f.get('projectsRoot')).trim(),
       gitlabHosts: lines(String(f.get('gitlabHosts'))),
       jiraHost: String(f.get('jiraHost')).trim(),
+      jiraEmail: String(f.get('jiraEmail')).trim(),
       jiraJql: String(f.get('jiraJql')).trim(),
       launchTerminal: argv(String(f.get('launchTerminal'))),
       launchClaude: argv(String(f.get('launchClaude'))),
@@ -87,6 +88,9 @@ export function SettingsPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Jira host" hint="e.g. yourcompany.atlassian.net. Leave empty to disable Jira.">
             <Input name="jiraHost" defaultValue={data.jiraHost} />
+          </Field>
+          <Field label="Jira email" hint="Jira Cloud only (email + API token). Leave empty for a self-hosted personal access token.">
+            <Input name="jiraEmail" type="email" defaultValue={data.jiraEmail} />
           </Field>
           <Field label="Jira JQL"><Input name="jiraJql" defaultValue={data.jiraJql} required /></Field>
           <Field label="Terminal launch command" hint="Arguments separated by spaces; {path} is replaced with the worktree path.">

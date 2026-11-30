@@ -5,13 +5,15 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
+  UpdateWorkItemBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import { ProjectsRootError, Scanner } from './scanner.ts';
+import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
+import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { checkSetup } from './setup.ts';
 import {
   createWorkItem, deleteWorkItem, DuplicateKeyError, getWorkItem, listWorkItems, updateWorkItem,
@@ -27,6 +29,8 @@ export interface AppOptions {
   webDir?: string;
   runner?: Runner;
   scanTtlMs?: number;
+  /** Test seam: builds the Jira client. Defaults to the real read-only REST client. */
+  jiraClient?: (conn: JiraConnection) => JiraClient;
   configPath?: string;
   secrets?: SecretStore;
   glab?: ForgeAdapter;
@@ -43,6 +47,8 @@ export interface AppContext {
   glab: ForgeAdapter;
   gh: ForgeAdapter;
   scanner: Scanner;
+  jiraClient: (conn: JiraConnection) => JiraClient;
+  jiraLastSync: { ok: boolean; message: string; at: number } | null;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -57,6 +63,8 @@ export async function buildApp(opts: AppOptions) {
     glab: opts.glab ?? createGlabAdapter(runner),
     gh: opts.gh ?? createGhAdapter(runner),
     scanner: new Scanner(runner, opts.scanTtlMs),
+    jiraClient: opts.jiraClient ?? ((c) => createJiraClient(c)),
+    jiraLastSync: null,
   };
   app.decorate('ctx', ctx);
   app.addHook('onClose', async () => ctx.db.sqlite.close());
@@ -101,7 +109,7 @@ export async function buildApp(opts: AppOptions) {
   });
   app.get('/api/setup', async () =>
     SetupResponse.parse(
-      await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN)),
+      await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN), ctx.jiraLastSync),
     ),
   );
 
@@ -114,6 +122,62 @@ export async function buildApp(opts: AppOptions) {
       if (e instanceof ProjectsRootError) return reply.code(400).send({ error: 'projects_root_unreadable', message: e.message });
       throw e;
     }
+  });
+
+  // ---- Jira Inbox (ticket 015). Read-only: see server/jira.ts ----
+  const inboxResponse = () => InboxResponse.parse({ tickets: listInbox(ctx.db), lastSync: ctx.jiraLastSync });
+  const keyOf = (req: { params: unknown }) => (req.params as { key: string }).key;
+  const ticketNotFound = { error: 'not_found', message: 'Ticket not found in the Inbox cache' };
+
+  app.get('/api/inbox', async () => inboxResponse());
+  app.post('/api/inbox/sync', async (_req, reply) => {
+    const settings = ctx.config.load();
+    const token = await ctx.secrets.get(JIRA_TOKEN);
+    if (!settings.jiraHost.trim() || !token) {
+      return reply.code(400).send({ error: 'jira_not_configured', message: 'Set the Jira host and API token in Settings first' });
+    }
+    try {
+      const tickets = await ctx.jiraClient({ host: settings.jiraHost, email: settings.jiraEmail, token }).search(settings.jiraJql);
+      storeSync(ctx.db, settings.jiraHost, tickets);
+      ctx.jiraLastSync = { ok: true, message: `Fetched ${tickets.length} ticket${tickets.length === 1 ? '' : 's'}`, at: Date.now() };
+      ctx.hub.publish({ type: 'inbox' });
+      return inboxResponse();
+    } catch (e) {
+      const message = e instanceof JiraError ? e.message : `Jira sync failed: ${e instanceof Error ? e.message : String(e)}`;
+      ctx.jiraLastSync = { ok: false, message, at: Date.now() };
+      return reply.code(502).send({ error: 'jira_error', message });
+    }
+  });
+  app.post('/api/inbox/:key/dismiss', async (req, reply) => {
+    if (!dismissTicket(ctx.db, keyOf(req))) return reply.code(404).send(ticketNotFound);
+    ctx.hub.publish({ type: 'inbox' });
+    return inboxResponse();
+  });
+  app.post('/api/inbox/:key/create-work-item', async (req, reply) => {
+    const t = getTicket(ctx.db, keyOf(req));
+    if (!t) return reply.code(404).send(ticketNotFound);
+    const parsed = CreateWorkItemBody.safeParse({ key: t.key, title: t.summary.slice(0, 300), status: 'Specifying', jiraKey: t.key });
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
+    try {
+      const item = createWorkItem(ctx.db, parsed.data);
+      ctx.hub.publish({ type: 'work-items' });
+      return reply.code(201).send(item);
+    } catch (e) {
+      if (e instanceof DuplicateKeyError) {
+        return reply.code(409).send({ error: 'duplicate_key', message: `${e.message}. Link the ticket to it instead.` });
+      }
+      throw e;
+    }
+  });
+  app.post('/api/inbox/:key/link', async (req, reply) => {
+    const t = getTicket(ctx.db, keyOf(req));
+    if (!t) return reply.code(404).send(ticketNotFound);
+    const parsed = LinkTicketBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_link', message: 'workItemId is required' });
+    const item = updateWorkItem(ctx.db, parsed.data.workItemId, { jiraKey: t.key });
+    if (!item) return reply.code(404).send(notFound);
+    ctx.hub.publish({ type: 'work-items' });
+    return item;
   });
 
   // ---- Work Items (ticket 005) ----
