@@ -7,6 +7,7 @@ import { inferForge, parseWorktreeList, remoteHost } from './gitParse.ts';
 import { Scanner, ProjectsRootError } from './scanner.ts';
 import { HOST, testApp } from './testutil.ts';
 
+const rm = (p: string) => fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 const setup = createRunner();
 async function git(cwd: string, ...args: string[]) {
   const r = await setup.run('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd });
@@ -35,7 +36,7 @@ beforeAll(async () => {
   fs.mkdirSync(path.join(root, 'not-a-repo', 'docs'), { recursive: true });
   fs.writeFileSync(path.join(root, 'file.txt'), 'x');
 });
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+afterAll(() => rm(root));
 
 describe('parsers', () => {
   it('parses worktree list --porcelain', () => {
@@ -128,7 +129,7 @@ describe('scanner against throwaway repos', () => {
     expect(res.repositories).toHaveLength(20);
     expect(peak).toBeLessThanOrEqual(4 * 2); // 4 repos at once, 2 git calls each
     expect(peak).toBeGreaterThan(2);
-    fs.rmSync(many, { recursive: true, force: true });
+    rm(many);
   });
 
   it('throws a clear error for an unreadable Projects Root', async () => {
@@ -142,7 +143,7 @@ describe('scanner against throwaway repos', () => {
     const res = await new Scanner(createRunner()).scan({ projectsRoot: broken, gitlabHosts: [] });
     expect(res.repositories.find((r) => r.name === 'good')!.error).toBeNull();
     expect(res.repositories.find((r) => r.name === 'bad')!.error).toBeTruthy();
-    fs.rmSync(broken, { recursive: true, force: true });
+    rm(broken);
   });
 });
 

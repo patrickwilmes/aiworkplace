@@ -77,7 +77,6 @@ export function InboxPage() {
       synced.current = true;
       sync.mutate();
     }
-    // eslint-disable-next-line
   }, [jira.loaded, jira.available]);
 
   const last = inbox.data?.lastSync;
