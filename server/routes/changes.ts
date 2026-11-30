@@ -2,13 +2,16 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { CommitBody, StageBody } from '../../shared/schemas.ts';
 import { z } from 'zod';
+import { CreateMergeRequestBody } from '../../shared/schemas.ts';
+import { createMergeRequest, mergeRequestDraft, pushBranch } from '../push.ts';
+import { getWorkItem } from '../workItems.ts';
 import { commit, fileDiff, getChanges, stage, unstage } from '../changes.ts';
 import type { AppContext } from '../app.ts';
 import { commitDetail, commitLog } from '../commits.ts';
 import { links } from '../db/schema.ts';
 import { isDirectory } from '../launch.ts';
 import { managedMap } from '../repos.ts';
-import { WorktreeError } from '../worktrees.ts';
+import { listLinks, WorktreeError } from '../worktrees.ts';
 
 export interface ResolvedLink {
   id: number;
@@ -111,6 +114,45 @@ export function registerChangesRoutes(app: FastifyInstance, ctx: AppContext): vo
       await commit(ctx.runner, l.worktreePath, parsed.data);
       touched(l, true);
       return await getChanges(ctx.runner, l.worktreePath);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  // ---- Push and Merge Request (ticket 011). Nothing here merges anything. ----
+  const linkJson = async (l: ResolvedLink) => {
+    const all = await listLinks(ctx.db, ctx.runner, l.workItemId, { cache: ctx.statusCache, bases: ctx.baseRefs, force: true });
+    return all.find((x) => x.id === l.id);
+  };
+
+  app.post('/api/links/:linkId/push', async (req, reply) => {
+    try {
+      const l = await resolveLink(ctx, linkId(req));
+      await pushBranch(ctx, l);
+      touched(l, true);
+      return await linkJson(l);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  app.get('/api/links/:linkId/merge-request-draft', async (req, reply) => {
+    try {
+      const l = await resolveLink(ctx, linkId(req));
+      return await mergeRequestDraft(ctx, l, getWorkItem(ctx.db, l.workItemId)!);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  app.post('/api/links/:linkId/merge-request', async (req, reply) => {
+    const parsed = CreateMergeRequestBody.safeParse(req.body);
+    if (!parsed.success) return bad(reply, parsed.error);
+    try {
+      const l = await resolveLink(ctx, linkId(req));
+      await createMergeRequest(ctx, l, parsed.data);
+      ctx.hub.publish({ type: 'work-items' });
+      return reply.code(201).send(await linkJson(l));
     } catch (e) {
       return fail(reply, e);
     }

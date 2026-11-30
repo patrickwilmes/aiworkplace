@@ -53,7 +53,7 @@ export type Fixture = Awaited<ReturnType<typeof fixture>>;
 /** An app whose Projects Root is the fixture, with `wt` linked to a new Work Item. */
 export async function bootLinked(f: Fixture) {
   const t = await testApp({ runner });
-  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
     t.app.inject({ method, url, headers: HOST, payload });
   const s = (await call('GET', '/api/settings')).json();
   await call('PUT', '/api/settings', { ...s, jiraTokenSet: undefined, projectsRoot: f.projects });

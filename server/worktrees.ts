@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import type { DanglingReason, Link, ManagedConfig, WorkItem } from '../shared/schemas.ts';
+import { MergeRequestRef, type DanglingReason, type Link, type ManagedConfig, type WorkItem } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
 import { links, workItems } from './db/schema.ts';
 import type { Runner } from './exec.ts';
@@ -159,6 +159,16 @@ export function deleteLink(d: Db, id: number, now = Date.now()): boolean {
   return !!row;
 }
 
+export function parseMrRef(raw: string | null) {
+  if (!raw) return null;
+  try {
+    const p = MergeRequestRef.safeParse(JSON.parse(raw));
+    return p.success ? p.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads each link's current state from git. A vanished worktree is reported, never thrown. */
 export interface StatusDeps {
   cache: StatusCache;
@@ -201,7 +211,7 @@ export async function listLinks(d: Db, runner: Runner, workItemId: number, statu
     }
     return {
       id: r.id, workItemId: r.workItemId, repoPath: r.repoPath, repoName: path.basename(r.repoPath),
-      branch: r.branch, worktreePath: r.worktreePath, mrRef: r.mrRef,
+      branch: r.branch, worktreePath: r.worktreePath, mrRef: r.mrRef, mr: parseMrRef(r.mrRef),
       state: reason ? 'dangling' : 'ok', reason, liveBranch, managed: managed.has(r.repoPath), status: wtStatus,
     };
   }));

@@ -53,6 +53,7 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
         <code className="text-xs">{link.branch}</code>
         {link.state === 'dangling' ? <Badge variant="destructive">dangling</Badge> : <Badge variant="success">ok</Badge>}
         {link.state === 'ok' && <StatusBadges status={link.status} />}
+        {link.mr && <Badge variant={'default'}>{link.mr.forge === 'github' ? 'PR #' : 'MR !'}{link.mr.number}</Badge>}
         {link.liveBranch && link.liveBranch !== link.branch && (
           <Badge variant="outline" title="The worktree currently has a different branch checked out">now on {link.liveBranch}</Badge>
         )}

@@ -5,9 +5,10 @@ import { Link } from '@shared/schemas';
 import { apiGet } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { ChangesPanel } from '@/components/changes-panel';
+import { MergeRequestPanel } from '@/components/merge-request-panel';
 import { CommitsPanel } from '@/components/commits-panel';
 
-type Tab = 'changes' | 'commits';
+type Tab = 'changes' | 'commits' | 'mr';
 
 export function WorktreePage({ id }: { id: number }) {
   const [tab, setTab] = useState<Tab>('changes');
@@ -32,14 +33,15 @@ export function WorktreePage({ id }: { id: number }) {
       ) : (
         <>
           <div role="tablist" className="flex gap-1 border-b border-border">
-            {(['changes', 'commits'] as const).map((t) => (
+            {(['changes', 'commits', 'mr'] as const).map((t) => (
               <Button key={t} role="tab" aria-selected={tab === t} variant={tab === t ? 'default' : 'ghost'} onClick={() => setTab(t)}>
-                {t === 'changes' ? 'Changes' : 'Commits'}
+                {t === 'changes' ? 'Changes' : t === 'commits' ? 'Commits' : 'Push & MR'}
               </Button>
             ))}
           </div>
           {tab === 'changes' && <ChangesPanel linkId={id} />}
           {tab === 'commits' && <CommitsPanel linkId={id} />}
+          {tab === 'mr' && <MergeRequestPanel linkId={id} />}
         </>
       )}
     </div>

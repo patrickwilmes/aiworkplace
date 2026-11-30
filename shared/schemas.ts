@@ -320,6 +320,9 @@ export const WorktreeStatus = z.object({
 });
 export type WorktreeStatus = z.infer<typeof WorktreeStatus>;
 
+export const MergeRequestRef = z.object({ forge: Forge, number: z.number().int(), url: z.string() });
+export type MergeRequestRef = z.infer<typeof MergeRequestRef>;
+
 export const Link = z.object({
   id: z.number().int(),
   workItemId: z.number().int(),
@@ -328,6 +331,8 @@ export const Link = z.object({
   branch: z.string(),
   worktreePath: z.string().nullable(),
   mrRef: z.string().nullable(),
+  /** Parsed `mrRef`: the Merge Request opened for this branch, if any. */
+  mr: MergeRequestRef.nullable(),
   /** Live check against git: 'dangling' when the repo or worktree no longer exists. */
   state: LinkState,
   reason: DanglingReason.nullable(),
@@ -444,3 +449,23 @@ export const CommitBody = z.object({
   amend: z.boolean().default(false),
 });
 export type CommitBody = z.infer<typeof CommitBody>;
+
+export const MergeRequestDraft = z.object({
+  title: z.string(),
+  description: z.string(),
+  sourceBranch: z.string(),
+  targetBranch: z.string().nullable(),
+  forge: Forge,
+  /** The branch exists on origin, which is required before a Merge Request can be opened. */
+  pushed: z.boolean(),
+  /** Why the branch cannot be pushed (protected/default branch), else null. */
+  pushBlocked: z.string().nullable(),
+});
+export type MergeRequestDraft = z.infer<typeof MergeRequestDraft>;
+
+export const CreateMergeRequestBody = z.object({
+  title: z.string().trim().min(1, 'A title is required').max(300),
+  description: z.string().max(20_000).default(''),
+  draft: z.boolean().default(false),
+});
+export type CreateMergeRequestBody = z.infer<typeof CreateMergeRequestBody>;
