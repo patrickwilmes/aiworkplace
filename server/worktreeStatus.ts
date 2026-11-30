@@ -153,11 +153,15 @@ export class StatusWatcher {
     private readonly d: Db,
     private readonly cache: StatusCache,
     private readonly bases: BaseRefResolver,
-    private readonly publish: (path: string) => void,
+    private readonly publish: (paths: string[]) => void,
     private readonly intervalMs = 10_000,
   ) {}
 
-  /** One pass. Returns the paths whose status changed since the previous pass. */
+  /**
+   * One pass. Returns the paths that changed since the previous pass, plus any seen for the first
+   * time: a browser may have rendered that worktree before this watcher ever looked at it, so the
+   * first sighting must be announced too or an edit made in between would never show up.
+   */
   async tick(): Promise<string[]> {
     const targets = await statusTargets(this.d, this.bases);
     const changed: string[] = [];
@@ -166,9 +170,9 @@ export class StatusWatcher {
       const sig = JSON.stringify(s && { ...s, readAt: 0 });
       const prev = this.last.get(t.path);
       this.last.set(t.path, sig);
-      if (prev !== undefined && prev !== sig) changed.push(t.path);
+      if (prev === undefined || prev !== sig) changed.push(t.path);
     }));
-    for (const path of changed) this.publish(path);
+    if (changed.length) this.publish(changed); // one event per pass, however many worktrees moved
     return changed;
   }
 

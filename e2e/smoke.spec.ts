@@ -1,0 +1,227 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+const dir = process.env.E2E_DIR!;
+const projects = path.join(dir, 'projects');
+const worktree = path.join(projects, '.worktrees', 'app', 'E2E-1-smoke-test');
+const BRANCH = 'feature/E2E-1-smoke-test';
+
+// One continuous story: each test builds on the state the previous one left in the app.
+test.describe.configure({ mode: 'serial' });
+
+const openItem = (page: Page) => page.getByRole('link', { name: /^E2E-1 Smoke test/ }).click();
+const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
+
+test('starts empty and clear', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Work Items', exact: true })).toBeVisible();
+  await expect(page.getByText('All clear. Nothing needs you right now.')).toBeVisible();
+  await expect(page.getByText(/No Work Items yet/)).toBeVisible();
+});
+
+test('creates a Work Item with the keyboard shortcut', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('n');
+  const form = page.getByRole('form', { name: 'New Work Item' });
+  await expect(form).toBeVisible();
+  await form.getByLabel('Key', { exact: true }).fill('E2E-1');
+  await form.getByLabel('Title').fill('Smoke test');
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('link', { name: /E2E-1.*Smoke test/ })).toBeVisible();
+
+  // a duplicate key is rejected with a clear message
+  await page.keyboard.press('n');
+  await form.getByLabel('Key', { exact: true }).fill('e2e-1');
+  await form.getByLabel('Title').fill('dup');
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(form.getByRole('alert')).toContainText('already exists');
+});
+
+test('makes the repository Managed', async ({ page }) => {
+  await page.goto('/');
+  await nav(page, 'Repositories');
+  const row = page.getByRole('row', { name: /^app / });
+  await expect(row).toContainText('main');
+  await expect(row).not.toContainText('Managed');
+  await row.getByRole('button', { name: 'Manage…' }).click();
+  const form = page.getByRole('form', { name: 'Manage app' });
+  await form.getByLabel('Branch prefix').fill('feature/');
+  await form.getByLabel('Forge override').selectOption('gitlab');
+  await form.getByRole('button', { name: 'Manage this Repository' }).click();
+  await expect(page.getByRole('row', { name: /^app / })).toContainText('Managed');
+  await expect(page.getByRole('row', { name: /^app / })).toContainText('GitLab');
+});
+
+test('creates a worktree and shows live status', async ({ page }) => {
+  await page.goto('/');
+  await openItem(page);
+  const section = page.getByRole('region', { name: 'Worktrees' });
+  await section.getByLabel('Repository').selectOption({ label: 'app' });
+  await section.getByRole('button', { name: 'Create worktree' }).click();
+  await expect(section.getByText(BRANCH)).toBeVisible();
+  await expect(section.getByText('clean', { exact: true })).toBeVisible();
+  expect(fs.existsSync(path.join(worktree, '.git'))).toBe(true);
+
+  // a change made outside the app shows up (the server watches git while a tab is open)
+  fs.writeFileSync(path.join(worktree, 'notes.txt'), 'hello from the smoke test\n');
+  await expect(section.getByText('dirty', { exact: true })).toBeVisible({ timeout: 15_000 });
+});
+
+test('stages, commits, and sees the commit', async ({ page }) => {
+  await page.goto('/');
+  await openItem(page);
+  await page.getByRole('link', { name: `Details for app ${BRANCH}` }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('app');
+
+  await page.getByRole('button', { name: 'notes.txt', exact: true }).click();
+  await expect(page.getByLabel('Diff')).toContainText('hello from the smoke test');
+  await page.getByRole('button', { name: 'Stage notes.txt' }).click();
+  await expect(page.getByRole('heading', { name: 'Staged (1)' })).toBeVisible();
+
+  await page.getByLabel('Commit message').fill('Add notes from smoke test');
+  await page.getByRole('button', { name: 'Commit staged changes' }).click();
+  await expect(page.getByText('Working tree clean. Nothing to commit.')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Commits' }).click();
+  const commit = page.getByRole('button', { name: /Add notes from smoke test/ });
+  await expect(commit).toBeVisible();
+  await expect(commit).toContainText('unpushed');
+  await commit.click();
+  await expect(page.getByRole('cell', { name: 'hello from the smoke test' })).toBeVisible(); // the commit's diff
+});
+
+test('pushes, opens a Merge Request, and reads its pipeline', async ({ page }) => {
+  await page.goto('/');
+  await openItem(page);
+  await page.getByRole('link', { name: `Details for app ${BRANCH}` }).click();
+  await page.getByRole('tab', { name: 'Push & MR' }).click();
+
+  await page.getByRole('button', { name: 'Push branch' }).click();
+  await expect(page.getByText('up to date')).toBeVisible();
+
+  await expect(page.getByLabel('Title')).toHaveValue('E2E-1: Smoke test');
+  await page.getByRole('button', { name: 'Create Merge Request' }).click();
+
+  const region = page.getByRole('region', { name: 'Push and Merge Request' });
+  await expect(region.getByText('Merge Request !41')).toBeVisible();
+  await expect(region.getByText('2 unresolved comment threads')).toBeVisible();
+  await expect(region.getByText('Pipeline must pass')).toBeVisible();
+  await expect(region.getByRole('heading', { name: 'Pipeline' })).toBeVisible();
+  await expect(region.getByText('compile')).toBeVisible();
+
+  await region.getByRole('button', { name: 'Show log tail' }).click();
+  await expect(region.getByText('expected 3 to equal 4')).toBeVisible();
+});
+
+test('Needs Attention deep-links to the failing pipeline', async ({ page }) => {
+  await page.goto('/');
+  const strip = page.getByRole('region', { name: 'Needs attention' });
+  await expect(strip.getByText('E2E-1: pipeline is failing')).toBeVisible();
+  await expect(strip.getByText('E2E-1: 2 review threads waiting')).toBeVisible();
+  await strip.getByRole('link', { name: /pipeline is failing/ }).click();
+  await expect(page).toHaveURL(/\/links\/\d+\?tab=mr/);
+  await expect(page.getByRole('region', { name: 'Push and Merge Request' }).getByText('Merge Request !41')).toBeVisible();
+});
+
+test('suggests In review, and only changes status when clicked', async ({ page }) => {
+  await page.goto('/');
+  await openItem(page);
+  const bar = page.getByRole('region', { name: 'Status from worktrees' });
+  await expect(bar.getByText('0 of 1 merged, 1 open')).toBeVisible();
+  await expect(bar.getByText('Suggestion: mark as In review.')).toBeVisible();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('Inbox'); // nothing silent
+  await bar.getByRole('button', { name: 'Mark as In review' }).click();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('In review');
+  await expect(bar.getByText('Suggestion')).toHaveCount(0);
+});
+
+test('archives with a confirmation, removing the worktree and keeping the archive', async ({ page }) => {
+  await page.goto('/');
+  await openItem(page);
+  await page.getByRole('button', { name: 'Archive…' }).click();
+  const confirm = page.getByRole('region', { name: 'Archive confirmation' });
+  await expect(confirm.getByRole('heading', { name: 'Archive E2E-1?' })).toBeVisible();
+  await expect(confirm.getByText(/Remove the worktree/)).toBeVisible();
+  await expect(confirm.getByText(/Remote branches are never deleted/)).toBeVisible();
+  expect(fs.existsSync(worktree)).toBe(true); // nothing happens until confirmed
+
+  await confirm.getByRole('button', { name: 'Archive and remove worktrees' }).click();
+  await expect(page.getByText('This Work Item is archived and read-only.')).toBeVisible();
+  expect(fs.existsSync(worktree)).toBe(false);
+  expect(fs.existsSync(path.join(dir, 'archive', 'E2E-1', '1-app-feature-e2e-1-smoke-test', 'info.json'))).toBe(true);
+
+  // the remote branch is untouched
+  expect(fs.readFileSync(path.join(dir, 'origin.git', 'refs', 'heads', 'feature', 'E2E-1-smoke-test'), 'utf8')).toMatch(/^[0-9a-f]{40}/);
+  // and it left the Needs Attention list
+  await nav(page, 'Work Items');
+  await expect(page.getByText('E2E-1: pipeline is failing')).toHaveCount(0);
+});
+
+test('setup shows tools and which features are available', async ({ page }) => {
+  await page.goto('/');
+  await nav(page, 'Setup');
+  const tools = page.getByRole('region', { name: 'Tools' });
+  await expect(tools).toContainText('git');
+  await expect(tools).toContainText('glab');
+  await expect(page.getByRole('region', { name: 'Features' })).toContainText('jira');
+  await expect(page.getByText('Set the Jira host in Settings to enable the Inbox.')).toBeVisible();
+});
+
+test('unknown pages and the keyboard', async ({ page }) => {
+  await page.goto('/nope/not/here');
+  await expect(page.getByText('Page not found')).toBeVisible();
+
+  await page.goto('/');
+  await expect(page.locator('[data-nav-item]').first()).toBeVisible(); // wait for the list before using the keys
+  await page.keyboard.press('j');
+  await expect(page.locator('[data-nav-item]').first()).toBeFocused();
+  // typing in a field never triggers shortcuts
+  await page.keyboard.press('n');
+  await page.getByLabel('Key', { exact: true }).fill('jjj');
+  await expect(page.getByLabel('Key', { exact: true })).toHaveValue('jjj');
+
+  // the skip link is the first tab stop
+  await page.goto('/settings');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+});
+
+test('dark mode follows the toggle and persists', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).not.toHaveClass(/dark/);
+  const toggle = page.getByRole('button', { name: /^Theme:/ });
+  await toggle.click(); // system -> light
+  await toggle.click(); // light -> dark
+  await expect(html).toHaveClass(/dark/);
+  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(bg).not.toBe('rgb(252, 252, 252)');
+  await page.reload();
+  await expect(html).toHaveClass(/dark/); // no flash back to light
+  await page.getByRole('button', { name: /^Theme:/ }).click(); // dark -> system
+  await expect(html).not.toHaveClass(/dark/);
+
+  // system preference is honoured
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await expect(html).toHaveClass(/dark/);
+});
+
+test('layout does not overflow horizontally on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (const route of ['/', '/repositories', '/settings', '/setup', '/inbox']) {
+    await page.goto(route);
+    await page.waitForLoadState('networkidle');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `horizontal overflow on ${route}`).toBeLessThanOrEqual(0);
+  }
+});
+
+test('says so when the server goes away', async ({ page }) => {
+  await page.goto('/');
+  await page.route('**/api/health', (r) => r.abort());
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'Cannot reach the AI Workplace server' })).toBeVisible();
+});

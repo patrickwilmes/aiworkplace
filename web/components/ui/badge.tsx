@@ -6,8 +6,8 @@ const badgeVariants = cva('inline-flex items-center rounded-full border px-2.5 p
   variants: {
     variant: {
       default: 'border-transparent bg-primary text-primary-foreground',
-      success: 'border-transparent bg-success text-white',
-      destructive: 'border-transparent bg-destructive text-white',
+      success: 'border-transparent bg-success text-success-foreground',
+      destructive: 'border-transparent bg-destructive text-destructive-foreground',
       outline: 'text-foreground',
     },
   },

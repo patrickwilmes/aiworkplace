@@ -176,18 +176,18 @@ describe('links API and live refresh', () => {
     await app.close();
   });
 
-  it('the watcher publishes only when a status changes (not on first sight)', async () => {
+  it('the watcher announces a worktree on first sight, then only when its status changes', async () => {
     const f = await fixture();
-    const { app, wi } = await boot(f);
-    void wi;
-    const published: string[] = [];
+    const { app } = await boot(f);
+    const published: string[][] = [];
     const watcher = new StatusWatcher(app.ctx.db, new StatusCache(runner, 0), new BaseRefResolver(runner), (p) => published.push(p));
-    expect(await watcher.tick()).toEqual([]); // first observation
+    // First sight is announced: a browser may have rendered this worktree before the watcher looked.
+    expect(await watcher.tick()).toEqual([f.wt]);
     expect(await watcher.tick()).toEqual([]); // unchanged
     fs.writeFileSync(path.join(f.wt, 'change.txt'), 'x');
     expect(await watcher.tick()).toEqual([f.wt]);
-    expect(published).toEqual([f.wt]);
     expect(await watcher.tick()).toEqual([]); // settled again
+    expect(published).toEqual([[f.wt], [f.wt]]); // one event per pass that had news
     await app.close();
   });
 

@@ -4,6 +4,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   Link, Outlet, RouterProvider, createRootRoute, createRoute, createRouter,
 } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
+import { HealthResponse } from '@shared/schemas';
+import { apiGet } from './lib/api';
+import { ThemeToggle } from './components/theme-toggle';
+import { useKeyboardShortcuts } from './lib/shortcuts';
 import { useLiveUpdates } from './lib/live';
 import { InboxPage } from './routes/inbox';
 import { RepositoriesPage } from './routes/repositories';
@@ -17,26 +22,66 @@ const queryClient = new QueryClient();
 
 const navLink = 'rounded-[var(--radius)] px-3 py-1.5 text-sm hover:bg-muted';
 
+function ServerBanner() {
+  const health = useQuery({ queryKey: ['health'], queryFn: () => apiGet('/api/health', HealthResponse), refetchInterval: 15_000, retry: false });
+  if (!health.isError) return null;
+  return (
+    <p role="alert" className="bg-destructive px-4 py-2 text-center text-sm text-destructive-foreground">
+      Cannot reach the AI Workplace server. Is it running? This page will recover on its own once it is.
+    </p>
+  );
+}
+
 function Root() {
   useLiveUpdates();
+  useKeyboardShortcuts();
   return (
     <>
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-[var(--radius)] focus:bg-background focus:px-3 focus:py-2 focus:shadow">
+        Skip to content
+      </a>
+      <ServerBanner />
       <header className="border-b border-border">
-        <nav aria-label="Main" className="mx-auto flex max-w-4xl items-center gap-1 px-4 py-2">
+        <nav aria-label="Main" className="mx-auto flex max-w-4xl flex-wrap items-center gap-1 px-4 py-2">
           <span className="mr-3 font-semibold">AI Workplace</span>
-          <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium' }} activeOptions={{ exact: true }}>Work Items</Link>
-          <Link to="/inbox" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Inbox</Link>
-          <Link to="/repositories" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Repositories</Link>
-          <Link to="/settings" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Settings</Link>
-          <Link to="/setup" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Setup</Link>
+          <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }} activeOptions={{ exact: true }}>Work Items</Link>
+          <Link to="/inbox" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Inbox</Link>
+          <Link to="/repositories" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Repositories</Link>
+          <Link to="/settings" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Settings</Link>
+          <Link to="/setup" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Setup</Link>
+          <span className="flex-1" />
+          <ThemeToggle />
         </nav>
       </header>
-      <main className="mx-auto max-w-4xl p-4 sm:p-8">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl p-4 outline-none sm:p-8">
         <Outlet />
       </main>
+      <footer className="mx-auto max-w-4xl px-4 pb-8 text-xs text-muted-foreground sm:px-8">
+        <details>
+          <summary className="cursor-pointer">Keyboard shortcuts</summary>
+          <p className="mt-1"><kbd>j</kbd> / <kbd>k</kbd> move between items, <kbd>n</kbd> creates a new Work Item, <kbd>Tab</kbd> reaches everything else.</p>
+        </details>
+      </footer>
     </>
   );
 }
+
+function RouteError({ error }: { error: unknown }) {
+  return (
+    <div role="alert" className="space-y-2 rounded-[var(--radius)] border border-destructive p-4">
+      <h1 className="text-lg font-semibold">Something went wrong</h1>
+      <p className="text-sm">{error instanceof Error ? error.message : String(error)}</p>
+      <Link to="/" className="text-sm underline">Back to Work Items</Link>
+    </div>
+  );
+}
+const NotFound = () => (
+  <div className="space-y-2">
+    <h1 className="text-lg font-semibold">Page not found</h1>
+    <Link to="/" className="text-sm underline">Back to Work Items</Link>
+  </div>
+);
+const Pending = () => <p role="status" className="text-muted-foreground">Loading…</p>;
 
 const rootRoute = createRootRoute({ component: Root });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: WorkItemsPage });
@@ -64,6 +109,9 @@ const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/set
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 const router = createRouter({
   routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, inboxRoute, reposRoute, settingsRoute, setupRoute]),
+  defaultErrorComponent: RouteError,
+  defaultNotFoundComponent: NotFound,
+  defaultPendingComponent: Pending,
 });
 
 declare module '@tanstack/react-router' {

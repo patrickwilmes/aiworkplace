@@ -176,11 +176,11 @@ export function RepositoriesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold">Repositories</h1>
           {data && (
             <p className="text-sm text-muted-foreground">
-              {data.repositories.length} in <code>{data.projectsRoot}</code>
+              {data.repositories.length} in <code className="break-all">{data.projectsRoot}</code>
               {data.cached ? ' (cached)' : ''}
             </p>
           )}
@@ -202,7 +202,7 @@ export function RepositoriesPage() {
         </p>
       )}
       {data && data.repositories.length > 0 && (
-        <div className="overflow-x-auto rounded-[var(--radius)] border border-border">
+        <div className="relative overflow-x-auto rounded-[var(--radius)] border border-border">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted text-xs text-muted-foreground">
               <tr>
@@ -225,7 +225,7 @@ export function RepositoriesPage() {
                     </td>
                     <td className="px-3 py-2 font-mono text-xs">{r.branch ?? '—'}</td>
                     <td className="px-3 py-2">
-                      <Badge variant={r.forge === 'unknown' ? 'outline' : 'default'} title={r.remoteHost ?? 'No origin remote'}>
+                      <Badge variant={r.forge === 'unknown' ? 'outline' : 'default'} title={r.remoteUrl ? `origin: ${r.remoteUrl}` : 'No origin remote'}>
                         {forgeLabel[r.forge]}
                       </Badge>
                     </td>

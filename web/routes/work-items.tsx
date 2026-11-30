@@ -34,7 +34,7 @@ function NewWorkItem() {
     onError: (e) => setError(e.message),
   });
 
-  if (!open) return <Button onClick={() => setOpen(true)}>New Work Item</Button>;
+  if (!open) return <Button data-shortcut-new onClick={() => setOpen(true)}>New Work Item</Button>;
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -109,7 +109,7 @@ export function WorkItemsPage() {
                 <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
                   {items.map((i) => (
                     <li key={i.id}>
-                      <Link to="/work-items/$id" params={{ id: String(i.id) }} className="flex items-baseline gap-3 px-3 py-2 hover:bg-muted">
+                      <Link to="/work-items/$id" params={{ id: String(i.id) }} data-nav-item className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 hover:bg-muted">
                         <span className="font-mono text-sm">{i.key}</span>
                         <span className="flex-1 truncate">{i.title}</span>
                         {i.jiraStatus && <Badge variant="outline" title="Jira status (read-only)">Jira: {i.jiraStatus}</Badge>}

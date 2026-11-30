@@ -88,7 +88,7 @@ export async function buildApp(opts: AppOptions) {
   ctx.archiveRoot = opts.archiveRoot ?? path.join(os.homedir(), '.aiworkplace', 'archive');
   ctx.statusCache = new StatusCache(runner);
   ctx.baseRefs = new BaseRefResolver(runner);
-  ctx.watcher = new StatusWatcher(ctx.db, ctx.statusCache, ctx.baseRefs, (p) => ctx.hub.publish({ type: 'worktree-status', data: { path: p } }), opts.watchIntervalMs);
+  ctx.watcher = new StatusWatcher(ctx.db, ctx.statusCache, ctx.baseRefs, (paths) => ctx.hub.publish({ type: 'worktree-status', data: { paths } }), opts.watchIntervalMs);
   ctx.mrViews = new MrViewService(ctx);
   ctx.hub.onSize = (n) => ctx.watcher.setClients(n);
   app.decorate('ctx', ctx);

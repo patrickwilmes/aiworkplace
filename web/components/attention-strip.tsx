@@ -13,11 +13,12 @@ const rowClass = 'block rounded-[var(--radius)] border border-border border-l-4 
 function ItemLink({ item, children }: { item: AttentionItem; children: ReactNode }) {
   const t = item.target;
   const cls = cn(rowClass, border[item.severity]);
+  const nav = { 'data-nav-item': true } as const;
   if (t.type === 'link') {
-    return <Link to="/links/$id" params={{ id: String(t.linkId) }} search={{ tab: t.tab }} className={cls}>{children}</Link>;
+    return <Link to="/links/$id" params={{ id: String(t.linkId) }} search={{ tab: t.tab }} className={cls} {...nav}>{children}</Link>;
   }
-  if (t.type === 'work-item') return <Link to="/work-items/$id" params={{ id: String(t.workItemId) }} className={cls}>{children}</Link>;
-  return <Link to="/repositories" className={cls}>{children}</Link>;
+  if (t.type === 'work-item') return <Link to="/work-items/$id" params={{ id: String(t.workItemId) }} className={cls} {...nav}>{children}</Link>;
+  return <Link to="/repositories" className={cls} {...nav}>{children}</Link>;
 }
 
 export function AttentionStrip() {

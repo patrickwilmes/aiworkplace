@@ -1,16 +1,21 @@
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { cloneElement, useId, type InputHTMLAttributes, type ReactElement, type SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 const control =
   'w-full rounded-[var(--radius)] border border-border bg-background px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-primary';
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/**
+ * Label + control + optional hint. The label names the control (`htmlFor`); the hint is its
+ * description (`aria-describedby`), so a screen reader gets "Key" and, separately, the explanation.
+ */
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactElement<{ id?: string; 'aria-describedby'?: string }> }) {
+  const id = useId();
   return (
-    <label className="block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
-    </label>
+    <div className="block text-sm">
+      <label htmlFor={id} className="mb-1 block font-medium">{label}</label>
+      {cloneElement(children, { id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
+      {hint && <span id={`${id}-hint`} className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
+    </div>
   );
 }
 
