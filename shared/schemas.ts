@@ -38,7 +38,7 @@ export const Settings = z.object({
 });
 export type Settings = z.infer<typeof Settings>;
 
-/** What the API returns: settings plus whether a Jira token exists. The token itself is never returned. */
+/** What the API returns: settings plus whether Jira and feedback tokens exist. The token itself is never returned. */
 export const SettingsResponse = Settings.extend({ jiraTokenSet: z.boolean(), feedbackTokenSet: z.boolean() });
 export type SettingsResponse = z.infer<typeof SettingsResponse>;
 
@@ -59,6 +59,10 @@ export type FeedbackBody = z.infer<typeof FeedbackBody>;
 
 export const FeedbackResponse = z.object({ url: z.string(), number: z.number().int() });
 export type FeedbackResponse = z.infer<typeof FeedbackResponse>;
+
+/** Whether in-app Feedback can be filed. Never carries the token. */
+export const FeedbackStatus = z.object({ configured: z.boolean() });
+export type FeedbackStatus = z.infer<typeof FeedbackStatus>;
 
 // ---------- Setup health (ticket 002) ----------
 

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import {
-  CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
+  CreateWorkItemBody, FeedbackStatus, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
   UpdateWorkItemBody, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
@@ -166,6 +166,7 @@ export async function buildApp(opts: AppOptions) {
     return settingsResponse();
   });
   registerFeedbackRoutes(app, ctx, settingsResponse);
+  app.get('/api/feedback/status', async () => FeedbackStatus.parse({ configured: await ctx.secrets.has(FEEDBACK_TOKEN) }));
   app.get('/api/setup', async () =>
     SetupResponse.parse(
       await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN), ctx.jiraLastSync),

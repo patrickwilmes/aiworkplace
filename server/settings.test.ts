@@ -89,6 +89,46 @@ describe('jira token', () => {
   });
 });
 
+describe('feedback token', () => {
+  const SECRET = 'github_pat_feedback_secret_456';
+
+  it('reports configured / not configured and never leaks the token', async () => {
+    const { app, configPath } = await boot();
+    const status = async () => app.inject({ method: 'GET', url: '/api/feedback/status', headers: HOST });
+    expect((await status()).json()).toEqual({ configured: false });
+
+    const put = await app.inject({ method: 'PUT', url: '/api/settings/feedback-token', headers: HOST, payload: { token: SECRET } });
+    expect(put.statusCode).toBe(200);
+    expect(put.body).not.toContain(SECRET);
+    expect(put.json().feedbackTokenSet).toBe(true);
+    expect(put.json().jiraTokenSet).toBe(false);
+
+    const after = await status();
+    expect(after.json()).toEqual({ configured: true });
+    expect(after.body).not.toContain(SECRET);
+    const settings = await app.inject({ method: 'GET', url: '/api/settings', headers: HOST });
+    expect(settings.body).not.toContain(SECRET);
+    expect(settings.json().feedbackTokenSet).toBe(true);
+    const setup = await app.inject({ method: 'GET', url: '/api/setup', headers: HOST });
+    expect(setup.body).not.toContain(SECRET);
+    await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...(settings.json() as object), jiraTokenSet: undefined } });
+    expect(fs.readFileSync(configPath, 'utf8')).not.toContain(SECRET);
+
+    const del = await app.inject({ method: 'DELETE', url: '/api/settings/feedback-token', headers: HOST });
+    expect(del.json().feedbackTokenSet).toBe(false);
+    expect((await status()).json()).toEqual({ configured: false });
+  });
+
+  it('is stored separately from the Jira token and rejects an empty token', async () => {
+    const { app } = await boot();
+    await app.inject({ method: 'PUT', url: '/api/settings/jira-token', headers: HOST, payload: { token: 'j' } });
+    const s = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    expect(s).toMatchObject({ jiraTokenSet: true, feedbackTokenSet: false });
+    const bad = await app.inject({ method: 'PUT', url: '/api/settings/feedback-token', headers: HOST, payload: { token: '' } });
+    expect(bad.statusCode).toBe(400);
+  });
+});
+
 describe('setup health', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const find = (xs: any[], k: string) => xs.find((x) => x.id === k || x.feature === k);
