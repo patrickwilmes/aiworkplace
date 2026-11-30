@@ -253,6 +253,42 @@ test('Feedback bubble appears with a token and files through the dialog', async 
   expect((await request.delete('/api/settings/feedback-token')).ok()).toBe(true);
 });
 
+test('Feedback description previews Markdown and Esc confirms before discarding', async ({ page, request }) => {
+  await page.route('**/api/feedback', async (route) => {
+    await route.fulfill({ json: { url: 'https://github.example.test/o/r/issues/78', number: 78 } });
+  });
+  expect((await request.put('/api/settings/feedback-token', { data: { token: 'github_pat_stub' } })).ok()).toBe(true);
+  await page.goto('/');
+  const bubble = page.getByRole('button', { name: 'Send feedback' });
+  await bubble.click();
+  const dialog = page.getByRole('dialog', { name: 'Send feedback' });
+
+  await page.keyboard.press('Escape'); // empty: closes straight away
+  await expect(dialog).toBeHidden();
+
+  await bubble.click();
+  await dialog.getByLabel('Title').fill('Preview me');
+  await dialog.getByLabel('Description').fill('It takes **ages**.');
+  await dialog.getByRole('button', { name: 'Preview' }).click();
+  await expect(dialog.getByLabel('Description preview').locator('strong')).toHaveText('ages');
+  await dialog.getByRole('button', { name: 'Write' }).click();
+  await expect(dialog.getByLabel('Description')).toHaveValue('It takes **ages**.');
+
+  const messages: string[] = [];
+  let accept = false;
+  page.on('dialog', (d) => { messages.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+  await page.keyboard.press('Escape'); // dirty: asks, and we decline
+  await expect(dialog).toBeVisible();
+  expect(messages).toHaveLength(1);
+  await expect(dialog.getByLabel('Description')).toHaveValue('It takes **ages**.');
+
+  accept = true;
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  expect((await request.delete('/api/settings/feedback-token')).ok()).toBe(true);
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
