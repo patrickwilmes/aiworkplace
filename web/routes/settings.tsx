@@ -9,17 +9,17 @@ import { Field, Input } from '@/components/ui/field';
 const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 const argv = (s: string) => s.split(/\s+/).filter(Boolean);
 
-function JiraToken({ isSet }: { isSet: boolean }) {
+function TokenForm({ isSet, label, path, hint }: { isSet: boolean; label: string; path: string; hint?: string }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const done = () => { setError(null); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); };
+  const done = () => { setError(null); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); void qc.invalidateQueries({ queryKey: ['feedback'] }); };
   const set = useMutation({
-    mutationFn: (token: string) => apiSend('PUT', '/api/settings/jira-token', { token }, SettingsResponse),
+    mutationFn: (token: string) => apiSend('PUT', path, { token }, SettingsResponse),
     onSuccess: done,
     onError: (e) => setError(e.message),
   });
   const clear = useMutation({
-    mutationFn: () => apiSend('DELETE', '/api/settings/jira-token', undefined, SettingsResponse),
+    mutationFn: () => apiSend('DELETE', path, undefined, SettingsResponse),
     onSuccess: done,
   });
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -29,16 +29,16 @@ function JiraToken({ isSet }: { isSet: boolean }) {
     if (token) set.mutate(token, { onSuccess: () => form.reset() });
   };
   return (
-    <form onSubmit={submit} className="space-y-2" aria-label="Jira token">
+    <form onSubmit={submit} className="space-y-2" aria-label={label}>
       <div className="flex items-center gap-2 text-sm font-medium">
-        Jira API token {isSet ? <Badge variant="success">stored in Keychain</Badge> : <Badge variant="outline">not set</Badge>}
+        {label} {isSet ? <Badge variant="success">stored in Keychain</Badge> : <Badge variant="outline">not set</Badge>}
       </div>
       <div className="flex gap-2">
         <Input name="token" type="password" autoComplete="off" placeholder={isSet ? '•••••••• (enter a new token to replace)' : 'Paste token'} />
         <Button type="submit" disabled={set.isPending}>{isSet ? 'Replace' : 'Save'}</Button>
         {isSet && <Button variant="outline" onClick={() => clear.mutate()}>Remove</Button>}
       </div>
-      <p className="text-xs text-muted-foreground">Stored in the macOS Keychain only. It is never shown again or saved to disk.</p>
+      <p className="text-xs text-muted-foreground">Stored in the macOS Keychain only. It is never shown again or saved to disk.{hint ? ` ${hint}` : ''}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </form>
   );
@@ -107,7 +107,13 @@ export function SettingsPage() {
           {message && <p role={message.ok ? 'status' : 'alert'} className={message.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>{message.text}</p>}
         </div>
       </form>
-      <JiraToken isSet={data.jiraTokenSet} />
+      <TokenForm isSet={data.jiraTokenSet} label="Jira API token" path="/api/settings/jira-token" />
+      <TokenForm
+        isSet={data.feedbackTokenSet}
+        label="Feedback token"
+        path="/api/settings/feedback-token"
+        hint="Fine-grained GitHub token with Issues read/write on this app's repository only. Enables the Feedback bubble."
+      />
     </div>
   );
 }

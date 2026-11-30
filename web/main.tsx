@@ -7,6 +7,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { HealthResponse } from '@shared/schemas';
 import { apiGet } from './lib/api';
+import { FeedbackBubble } from './components/feedback';
 import { ThemeToggle } from './components/theme-toggle';
 import { useKeyboardShortcuts } from './lib/shortcuts';
 import { useLiveUpdates } from './lib/live';
@@ -62,6 +63,7 @@ function Root() {
           <p className="mt-1"><kbd>j</kbd> / <kbd>k</kbd> move between items, <kbd>n</kbd> creates a new Work Item, <kbd>Tab</kbd> reaches everything else.</p>
         </details>
       </footer>
+      <FeedbackBubble />
     </>
   );
 }

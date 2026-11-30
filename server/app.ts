@@ -10,7 +10,7 @@ import {
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
-import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
+import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
   clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
@@ -31,6 +31,8 @@ import {
 } from './workItems.ts';
 import { openDb, schemaVersion, type Db } from './db/index.ts';
 import { createRunner, type Runner } from './exec.ts';
+import type { FetchLike } from './feedback.ts';
+import { registerFeedbackRoutes } from './routes/feedback.ts';
 import { registerOriginGuard } from './security.ts';
 import { EventHub, registerSse } from './sse.ts';
 
@@ -50,6 +52,10 @@ export interface AppOptions {
   glab?: ForgeAdapter;
   gh?: ForgeAdapter;
   logger?: boolean;
+  /** Test seam: the HTTP client used to file Feedback on GitHub. */
+  feedbackFetch?: FetchLike;
+  /** This app's own checkout; its `origin` remote is where Feedback is filed. */
+  appRoot?: string;
 }
 
 export interface AppContext {
@@ -63,6 +69,8 @@ export interface AppContext {
   scanner: Scanner;
   jiraClient: (conn: JiraConnection) => JiraClient;
   jiraLastSync: { ok: boolean; message: string; at: number } | null;
+  feedbackFetch?: FetchLike;
+  appRoot: string;
   statusCache: StatusCache;
   baseRefs: BaseRefResolver;
   watcher: StatusWatcher;
@@ -84,6 +92,8 @@ export async function buildApp(opts: AppOptions) {
     scanner: new Scanner(runner, opts.scanTtlMs),
     jiraClient: opts.jiraClient ?? ((c) => createJiraClient(c)),
     jiraLastSync: null,
+    feedbackFetch: opts.feedbackFetch,
+    appRoot: opts.appRoot ?? path.resolve(import.meta.dirname, '..'),
   } as AppContext;
   ctx.archiveRoot = opts.archiveRoot ?? path.join(os.homedir(), '.aiworkplace', 'archive');
   ctx.statusCache = new StatusCache(runner);
@@ -131,7 +141,7 @@ export async function buildApp(opts: AppOptions) {
 
   // ---- Settings & Setup (ticket 002) ----
   const settingsResponse = async () =>
-    SettingsResponse.parse({ ...ctx.config.load(), jiraTokenSet: await ctx.secrets.has(JIRA_TOKEN) });
+    SettingsResponse.parse({ ...ctx.config.load(), jiraTokenSet: await ctx.secrets.has(JIRA_TOKEN), feedbackTokenSet: await ctx.secrets.has(FEEDBACK_TOKEN) });
 
   app.get('/api/settings', settingsResponse);
   app.put('/api/settings', async (req, reply) => {
@@ -155,6 +165,7 @@ export async function buildApp(opts: AppOptions) {
     await ctx.secrets.delete(JIRA_TOKEN);
     return settingsResponse();
   });
+  registerFeedbackRoutes(app, ctx, settingsResponse);
   app.get('/api/setup', async () =>
     SetupResponse.parse(
       await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN), ctx.jiraLastSync),

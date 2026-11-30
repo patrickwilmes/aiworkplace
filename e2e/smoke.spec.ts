@@ -219,6 +219,40 @@ test('layout does not overflow horizontally on a phone', async ({ page }) => {
   }
 });
 
+test('Feedback bubble appears with a token and files through the dialog', async ({ page, request }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Work Items', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send feedback' })).toHaveCount(0);
+
+  // the endpoint is stubbed: no real GitHub issue is ever filed
+  let sent: unknown = null;
+  await page.route('**/api/feedback', async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: { url: 'https://github.example.test/o/r/issues/77', number: 77 } });
+  });
+
+  expect((await request.put('/api/settings/feedback-token', { data: { token: 'github_pat_stub' } })).ok()).toBe(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send feedback' });
+  await expect(dialog.getByText('Filing as: Feature Request')).toBeVisible();
+  await dialog.getByLabel('Bug').check();
+  await expect(dialog.getByText('Filing as: Bug')).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click(); // empty: inline validation, nothing sent
+  await expect(dialog.getByText('Title is required')).toBeVisible();
+  expect(sent).toBeNull();
+
+  await dialog.getByLabel('Title').fill('Search is slow');
+  await dialog.getByLabel('Description').fill('It takes **ages**.');
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Open issue #77' })).toHaveAttribute('href', 'https://github.example.test/o/r/issues/77');
+  expect(sent).toEqual({ title: 'Search is slow', description: 'It takes **ages**.', bug: true });
+
+  expect((await request.delete('/api/settings/feedback-token')).ok()).toBe(true);
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
