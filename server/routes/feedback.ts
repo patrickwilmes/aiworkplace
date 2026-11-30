@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { FeedbackBody, FeedbackTokenBody } from '../../shared/schemas.ts';
+import { FeedbackBody, FeedbackStatus, FeedbackTokenBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { createFeedbackIssue, FeedbackError, githubRepoFromRemote } from '../feedback.ts';
 import { FEEDBACK_TOKEN } from '../secrets.ts';
@@ -24,6 +24,8 @@ export function registerFeedbackRoutes(app: FastifyInstance, ctx: AppContext, se
     ctx.hub.publish({ type: 'settings' });
     return settingsResponse();
   });
+
+  app.get('/api/feedback/status', async () => FeedbackStatus.parse({ configured: await ctx.secrets.has(FEEDBACK_TOKEN) }));
 
   app.post('/api/feedback', async (req, reply) => {
     if (!LOOPBACK.has(req.ip)) return reply.code(403).send({ error: 'forbidden', message: 'Feedback is only accepted from this machine' });
