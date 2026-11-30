@@ -1,0 +1,7 @@
+[
+ {"id": "a1", "individual_note": false, "notes": [{"id": 1, "type": "DiffNote", "system": false, "resolvable": true, "resolved": false, "body": "Please rename this"}]},
+ {"id": "a2", "individual_note": false, "notes": [{"id": 2, "type": "DiffNote", "system": false, "resolvable": true, "resolved": true, "body": "Done"}]},
+ {"id": "a3", "individual_note": true, "notes": [{"id": 3, "type": null, "system": false, "resolvable": false, "resolved": false, "body": "LGTM overall"}]},
+ {"id": "a4", "individual_note": false, "notes": [{"id": 4, "type": "DiscussionNote", "system": false, "resolvable": true, "resolved": false, "body": "What about nulls?"}, {"id": 5, "type": "DiscussionNote", "system": false, "resolvable": true, "resolved": false, "body": "reply"}]},
+ {"id": "a5", "individual_note": true, "notes": [{"id": 6, "type": null, "system": true, "resolvable": false, "resolved": false, "body": "added 1 commit"}]}
+]

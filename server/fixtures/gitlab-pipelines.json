@@ -1,0 +1,2 @@
+[{"id": 7001, "iid": 55, "status": "failed", "sha": "abc123", "ref": "refs/merge-requests/17/head", "web_url": "https://git.corp.example/team/app/-/pipelines/7001"},
+ {"id": 6990, "iid": 54, "status": "success", "sha": "def456", "ref": "feature/PROJ-9-add-search", "web_url": "https://git.corp.example/team/app/-/pipelines/6990"}]

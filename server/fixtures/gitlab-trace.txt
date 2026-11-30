@@ -1,0 +1,7 @@
+Running with gitlab-runner 16.0
+[0;32m$ npm test[0m
+[31mFAIL[0m src/search.test.ts
+  expected 3 to equal 4
+[0K
+npm ERR! Test failed
+ERROR: Job failed: exit code 1

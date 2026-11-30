@@ -1,5 +1,10 @@
 import type { Runner } from './exec.ts';
 import { ExecError } from './exec.ts';
+import type { MergeRequestInfo, PipelineInfo } from '../shared/schemas.ts';
+import {
+  countGithubUnresolved, countGitlabUnresolved, latestGitlabPipelineId, logTail, ParseError, parseGithubPr, parseGithubRuns,
+  parseGitlabMr, parseGitlabPipeline, parseJson,
+} from './forgeRead.ts';
 
 export interface AuthStatus {
   ok: boolean;
@@ -14,6 +19,13 @@ export interface CreateMergeRequestInput {
   sourceBranch: string;
   targetBranch: string;
   draft: boolean;
+}
+
+export interface MergeRequestSnapshot {
+  mr: MergeRequestInfo;
+  pipeline: PipelineInfo | null;
+  /** Set when the request was readable but its pipeline was not. */
+  pipelineError: string | null;
 }
 
 export interface CreatedMergeRequest {
@@ -32,6 +44,10 @@ export interface ForgeAdapter {
   version(): Promise<string | null>; // null = not installed
   authStatus(hosts?: readonly string[]): Promise<AuthStatus>;
   createMergeRequest(input: CreateMergeRequestInput): Promise<CreatedMergeRequest>;
+  /** Read-only: request state, waiting review threads, and the latest pipeline. */
+  readMergeRequest(cwd: string, number: number): Promise<MergeRequestSnapshot>;
+  /** Read-only: the tail of a CI job's log. */
+  readJobLog(cwd: string, jobId: string, lines?: number): Promise<{ tail: string; truncated: boolean }>;
 }
 
 export class ForgeCliError extends Error {}
@@ -66,6 +82,26 @@ function cliAdapter(cli: 'glab' | 'gh', runner: Runner): ForgeAdapter {
         ? { ok: false, detail: failures.join('; ') }
         : { ok: true, detail: targets[0] ? `Logged in to ${targets.join(', ')}` : 'Logged in' };
     },
+    async readMergeRequest(cwd, number) {
+      const call = async (args: string[]) => {
+        const r = await runner.run(cli, args, { cwd, timeoutMs: 45_000, maxBuffer: 32 * 1024 * 1024 });
+        if (r.exitCode !== 0) throw new ForgeCliError((r.stderr || r.stdout).trim() || `${cli} exited with ${r.exitCode}`);
+        return r.stdout;
+      };
+      const json = async (args: string[], what: string) => parseJson(await call(args), what);
+      try {
+        return cli === 'glab' ? await readGitlab(json, number) : await readGithub(json, number);
+      } catch (e) {
+        if (e instanceof ParseError) throw new ForgeCliError(`${cli}: ${e.message}`);
+        throw e;
+      }
+    },
+    async readJobLog(cwd, jobId, lines = 80) {
+      const args = cli === 'glab' ? ['api', `projects/:id/jobs/${jobId}/trace`] : ['run', 'view', '--job', jobId, '--log'];
+      const r = await runner.run(cli, args, { cwd, timeoutMs: 60_000, maxBuffer: 64 * 1024 * 1024 });
+      if (r.exitCode !== 0) throw new ForgeCliError((r.stderr || r.stdout).trim() || `${cli} exited with ${r.exitCode}`);
+      return logTail(r.stdout, lines);
+    },
     async createMergeRequest(i) {
       const args =
         cli === 'glab'
@@ -85,3 +121,50 @@ function cliAdapter(cli: 'glab' | 'gh', runner: Runner): ForgeAdapter {
 
 export const createGlabAdapter = (runner: Runner) => cliAdapter('glab', runner);
 export const createGhAdapter = (runner: Runner) => cliAdapter('gh', runner);
+
+type JsonCall = (args: string[], what: string) => Promise<unknown>;
+
+async function readGitlab(json: JsonCall, n: number): Promise<MergeRequestSnapshot> {
+  const base = `projects/:id/merge_requests/${n}`;
+  const raw = await json(['api', base], 'glab api merge request');
+  let unresolved: number | null = null;
+  try {
+    unresolved = countGitlabUnresolved(await json(['api', `${base}/discussions?per_page=100`], 'glab api discussions'));
+  } catch { /* review threads are best-effort */ }
+  const mr = parseGitlabMr(raw, unresolved);
+  try {
+    const id = latestGitlabPipelineId(await json(['api', `${base}/pipelines`], 'glab api pipelines'));
+    if (!id) return { mr, pipeline: null, pipelineError: null };
+    const [p, jobs] = await Promise.all([
+      json(['api', `projects/:id/pipelines/${id}`], 'glab api pipeline'),
+      json(['api', `projects/:id/pipelines/${id}/jobs?per_page=100`], 'glab api jobs'),
+    ]);
+    return { mr, pipeline: parseGitlabPipeline(p, jobs), pipelineError: null };
+  } catch (e) {
+    return { mr, pipeline: null, pipelineError: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+async function readGithub(json: JsonCall, n: number): Promise<MergeRequestSnapshot> {
+  const fields = 'state,isDraft,title,url,headRefName,baseRefName,headRefOid,mergeable,reviewDecision,updatedAt';
+  const raw = await json(['pr', 'view', String(n), '--json', fields], 'gh pr view');
+  let unresolved: number | null = null;
+  try {
+    const query = `query { repository(owner: "{owner}", name: "{repo}") { pullRequest(number: ${n}) { reviewThreads(first: 100) { nodes { isResolved isOutdated } } } } }`;
+    unresolved = countGithubUnresolved(await json(['api', 'graphql', '-f', `query=${query}`], 'gh api graphql'));
+  } catch { /* review threads are best-effort */ }
+  const { headSha, ...mr } = parseGithubPr(raw, unresolved);
+  try {
+    if (!headSha) return { mr, pipeline: null, pipelineError: null };
+    const list = (await json(['run', 'list', '--commit', headSha, '--limit', '6', '--json', 'databaseId,status,conclusion,url,workflowName'], 'gh run list')) as unknown[];
+    const runs = await Promise.all(
+      (Array.isArray(list) ? list : []).map(async (run) => ({
+        run,
+        jobs: await json(['run', 'view', String((run as { databaseId: number }).databaseId), '--json', 'jobs'], 'gh run view'),
+      })),
+    );
+    return { mr, pipeline: parseGithubRuns(runs), pipelineError: null };
+  } catch (e) {
+    return { mr, pipeline: null, pipelineError: e instanceof Error ? e.message : String(e) };
+  }
+}

@@ -53,6 +53,9 @@ export const ToolCheck = z.object({
   id: ToolId,
   installed: z.boolean(),
   version: z.string().nullable(),
+  /** Forge CLIs only: false when the installed version is older than the range we test against. */
+  supported: z.boolean().nullable().optional(),
+  supportedFrom: z.string().optional(),
   /** Only for forge CLIs: undefined for git/code. */
   auth: z.object({ ok: z.boolean(), detail: z.string() }).optional(),
   /** Human-readable fix, present when something is missing or unauthenticated. */
@@ -539,3 +542,55 @@ export const ArchiveRecord = z.object({
   })),
 });
 export type ArchiveRecord = z.infer<typeof ArchiveRecord>;
+
+// ---------- Merge Request and Pipeline view (ticket 012) ----------
+
+export const CiStatus = z.enum(['success', 'failed', 'running', 'pending', 'canceled', 'skipped', 'manual', 'unknown']);
+export type CiStatus = z.infer<typeof CiStatus>;
+
+export const PipelineJob = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: CiStatus,
+  url: z.string().nullable(),
+  allowFailure: z.boolean(),
+});
+export type PipelineJob = z.infer<typeof PipelineJob>;
+
+export const PipelineStage = z.object({ name: z.string(), status: CiStatus, jobs: z.array(PipelineJob) });
+
+export const PipelineInfo = z.object({
+  id: z.string(),
+  status: CiStatus,
+  url: z.string().nullable(),
+  stages: z.array(PipelineStage),
+});
+export type PipelineInfo = z.infer<typeof PipelineInfo>;
+
+export const MergeRequestInfo = z.object({
+  state: z.enum(['open', 'merged', 'closed']),
+  draft: z.boolean(),
+  title: z.string(),
+  url: z.string(),
+  sourceBranch: z.string(),
+  targetBranch: z.string(),
+  hasConflicts: z.boolean(),
+  /** Human-readable merge/review state from the forge (e.g. "Review required"). */
+  mergeStatus: z.string().nullable(),
+  /** Unresolved review threads waiting for the author; null when the forge did not say. */
+  unresolvedThreads: z.number().int().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type MergeRequestInfo = z.infer<typeof MergeRequestInfo>;
+
+export const MergeRequestView = z.object({
+  mr: MergeRequestInfo,
+  pipeline: PipelineInfo.nullable(),
+  /** Set when the pipeline could not be read even though the request could. */
+  pipelineError: z.string().nullable(),
+  fetchedAt: z.number(),
+});
+export type MergeRequestView = z.infer<typeof MergeRequestView>;
+
+export const JobLog = z.object({ jobId: z.string(), tail: z.string(), truncated: z.boolean() });
+export type JobLog = z.infer<typeof JobLog>;

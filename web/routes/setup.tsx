@@ -30,6 +30,10 @@ export function SetupPage() {
                     {!t.installed ? <Badge variant="destructive">not installed</Badge> : <Badge variant="success">installed</Badge>}
                     {t.installed && t.auth && (t.auth.ok ? <Badge variant="success">logged in</Badge> : <Badge variant="destructive">not logged in</Badge>)}
                     {t.version && <span className="text-xs text-muted-foreground">{t.version}</span>}
+                    {t.supportedFrom && t.installed && (t.supported === false
+                      ? <Badge variant="destructive" title={`Tested with ${t.id} ${t.supportedFrom} or newer`}>older than tested ({t.supportedFrom}+)</Badge>
+                      : <span className="text-xs text-muted-foreground">supported: {t.supportedFrom}+</span>)}
+                    {t.supportedFrom && !t.installed && <span className="text-xs text-muted-foreground">needs {t.supportedFrom}+</span>}
                   </div>
                   {t.auth && !t.auth.ok && <p className="text-xs text-muted-foreground">{t.auth.detail}</p>}
                   {t.fix && <p className="text-sm">{t.fix}</p>}

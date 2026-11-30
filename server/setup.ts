@@ -1,6 +1,7 @@
 import type { Feature, FeatureState, Settings, SetupResponse, ToolCheck } from '../shared/schemas.ts';
 import { ExecError, type Runner } from './exec.ts';
 import type { ForgeAdapter } from './forge.ts';
+import { isSupportedVersion, SUPPORTED_VERSIONS } from './forgeRead.ts';
 
 const INSTALL: Record<string, string> = {
   git: 'Install Git: `xcode-select --install` or `brew install git`.',
@@ -43,9 +44,12 @@ export async function checkSetup(
   ]);
 
   const forge = async (a: ForgeAdapter, version: string | null, hosts?: string[]): Promise<ToolCheck> => {
-    if (version === null) return { id: a.cli, installed: false, version: null, fix: INSTALL[a.cli]! };
+    if (version === null) return { id: a.cli, installed: false, version: null, fix: INSTALL[a.cli]!, supportedFrom: SUPPORTED_VERSIONS[a.cli] };
     const auth = await a.authStatus(hosts);
-    return { id: a.cli, installed: true, version, auth, fix: auth.ok ? null : LOGIN[a.cli]! };
+    return {
+      id: a.cli, installed: true, version, auth, fix: auth.ok ? null : LOGIN[a.cli]!,
+      supported: isSupportedVersion(a.cli, version), supportedFrom: SUPPORTED_VERSIONS[a.cli],
+    };
   };
 
   const tools: ToolCheck[] = [

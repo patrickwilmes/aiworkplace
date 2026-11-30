@@ -1,0 +1,4 @@
+{"id": 9001, "iid": 17, "project_id": 42, "title": "PROJ-9: Add search", "state": "opened", "draft": false, "work_in_progress": false,
+ "web_url": "https://git.corp.example/team/app/-/merge_requests/17", "source_branch": "feature/PROJ-9-add-search", "target_branch": "main",
+ "has_conflicts": false, "detailed_merge_status": "discussions_not_resolved", "blocking_discussions_resolved": false,
+ "updated_at": "2026-11-28T09:15:30.123Z", "user_notes_count": 5, "head_pipeline": {"id": 7001, "status": "failed"}}

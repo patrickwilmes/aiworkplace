@@ -1,0 +1,7 @@
+[
+ {"id": 903, "name": "e2e", "stage": "test", "status": "skipped", "allow_failure": false, "web_url": "https://git.corp.example/team/app/-/jobs/903"},
+ {"id": 902, "name": "unit", "stage": "test", "status": "failed", "allow_failure": false, "web_url": "https://git.corp.example/team/app/-/jobs/902"},
+ {"id": 901, "name": "lint", "stage": "test", "status": "failed", "allow_failure": true, "web_url": "https://git.corp.example/team/app/-/jobs/901"},
+ {"id": 900, "name": "compile", "stage": "build", "status": "success", "allow_failure": false, "web_url": "https://git.corp.example/team/app/-/jobs/900"},
+ {"id": 904, "name": "deploy-review", "stage": "deploy", "status": "manual", "allow_failure": true, "web_url": "https://git.corp.example/team/app/-/jobs/904"}
+]

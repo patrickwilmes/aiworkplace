@@ -7,6 +7,7 @@ import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { MergeRequestStatus } from '@/components/pipeline-view';
 
 const mrWord = (forge: string) => (forge === 'github' ? 'Pull Request' : 'Merge Request');
 
@@ -79,10 +80,13 @@ export function MergeRequestPanel({ linkId }: { linkId: number }) {
       <div className="space-y-2 rounded-[var(--radius)] border border-border p-3">
         <h2 className="text-sm font-semibold text-muted-foreground">2. {word}</h2>
         {l.mr ? (
-          <p className="text-sm">
-            <Badge variant="success">{mrWord(l.mr.forge)} {l.mr.forge === 'github' ? '#' : '!'}{l.mr.number}</Badge>{' '}
-            <a href={l.mr.url} target="_blank" rel="noreferrer" className="underline">Open on {l.mr.forge === 'github' ? 'GitHub' : 'GitLab'}</a>
-          </p>
+          <div className="space-y-2">
+            <p className="text-sm">
+              <Badge variant="default">{mrWord(l.mr.forge)} {l.mr.forge === 'github' ? '#' : '!'}{l.mr.number}</Badge>{' '}
+              <span className="text-xs text-muted-foreground">Read-only view. Review and merge on the forge.</span>
+            </p>
+            <MergeRequestStatus linkId={linkId} />
+          </div>
         ) : d.forge === 'unknown' ? (
           <p role="status" className="text-sm text-muted-foreground">
             The forge for this Repository is unknown. Add its hostname in <RouterLink to="/settings" className="underline">Settings</RouterLink> or set a forge override on the Repositories page.

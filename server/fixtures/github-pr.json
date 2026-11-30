@@ -1,0 +1,2 @@
+{"state": "OPEN", "isDraft": true, "title": "PROJ-9: Add search", "url": "https://github.com/me/app/pull/9", "headRefName": "feature/PROJ-9-add-search",
+ "baseRefName": "main", "headRefOid": "abc123def456", "mergeable": "MERGEABLE", "reviewDecision": "CHANGES_REQUESTED", "updatedAt": "2026-11-28T09:15:30Z"}
