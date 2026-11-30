@@ -43,6 +43,13 @@
       "when": 1796061765385,
       "tag": "0005_slow_bullseye",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796062770331,
+      "tag": "0006_common_tag",
+      "breakpoints": true
     }
   ]
 }

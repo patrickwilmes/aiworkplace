@@ -127,10 +127,13 @@ const OptionalJiraKey = z
   .nullish()
   .transform((v) => (v ? v : null));
 
+/** `Archived` is reached only through the Archive flow, never by picking it. */
+const SettableStatus = WorkItemStatus.refine((s) => s !== 'Archived', 'Use the Archive action to archive a Work Item');
+
 export const CreateWorkItemBody = z.object({
   key: Key,
   title: Title,
-  status: WorkItemStatus.default('Inbox'),
+  status: SettableStatus.default('Inbox'),
   jiraKey: OptionalJiraKey,
 });
 export type CreateWorkItemBody = z.infer<typeof CreateWorkItemBody>;
@@ -138,7 +141,7 @@ export type CreateWorkItemBody = z.infer<typeof CreateWorkItemBody>;
 export const UpdateWorkItemBody = z
   .object({
     title: Title,
-    status: WorkItemStatus,
+    status: SettableStatus,
     jiraKey: OptionalJiraKey,
     notesMd: z.string().max(200_000),
     specPath: z
@@ -469,3 +472,70 @@ export const CreateMergeRequestBody = z.object({
   draft: z.boolean().default(false),
 });
 export type CreateMergeRequestBody = z.infer<typeof CreateMergeRequestBody>;
+
+// ---------- Archive (ticket 014) ----------
+
+export const ArchivePlanLink = z.object({
+  linkId: z.number().int(),
+  repoName: z.string(),
+  repoPath: z.string(),
+  branch: z.string(),
+  worktreePath: z.string().nullable(),
+  /** `worktree` = has a live worktree to preserve and remove; otherwise nothing happens for this Link. */
+  kind: z.enum(['worktree', 'nothing_to_do']),
+  headSha: z.string().nullable(),
+  dirtyCount: z.number().int(),
+  dirtyFiles: z.array(z.object({ path: z.string(), code: z.string() })),
+  unpushedCount: z.number().int(),
+  unpushedCommits: z.array(z.string()),
+  /** Entries git ignores (node_modules, .env, ...). They are NOT saved and are deleted with the worktree. */
+  ignoredEntries: z.array(z.string()),
+  /** Exactly what will be done for this Link, in order. */
+  steps: z.array(z.string()),
+  /** Reasons this Link cannot be archived at all (not overridable). */
+  problems: z.array(z.string()),
+});
+export type ArchivePlanLink = z.infer<typeof ArchivePlanLink>;
+
+export const ArchivePlan = z.object({
+  workItemKey: z.string(),
+  archiveDir: z.string(),
+  links: z.array(ArchivePlanLink),
+  /** True when any Link has unpushed commits: archiving then needs `allowUnpushed`. */
+  needsUnpushedOverride: z.boolean(),
+  /** Overridable and hard problems, for display. */
+  blockers: z.array(z.string()),
+  notes: z.array(z.string()),
+  /** Identifies the exact state this plan describes; the archive request must echo it. */
+  planHash: z.string(),
+});
+export type ArchivePlan = z.infer<typeof ArchivePlan>;
+
+export const ArchiveBody = z.object({
+  confirm: z.literal(true),
+  planHash: z.string().min(1),
+  allowUnpushed: z.boolean().default(false),
+  /** Delete the local branch after its worktree is removed. Off by default; remote branches are never touched. */
+  deleteBranches: z.boolean().default(false),
+});
+export type ArchiveBody = z.infer<typeof ArchiveBody>;
+
+export const ArchiveStepResult = z.object({
+  linkId: z.number().int().nullable(),
+  step: z.string(),
+  ok: z.boolean(),
+  detail: z.string(),
+});
+
+export const ArchiveRecord = z.object({
+  workItemId: z.number().int(),
+  archivedAt: z.number(),
+  archiveDir: z.string(),
+  results: z.array(ArchiveStepResult),
+  links: z.array(z.object({
+    repoName: z.string(), branch: z.string(), headSha: z.string().nullable(),
+    dir: z.string().nullable(), patchBytes: z.number().int(), hadUnpushed: z.boolean(),
+    worktreeRemoved: z.boolean(), branchDeleted: z.boolean(),
+  })),
+});
+export type ArchiveRecord = z.infer<typeof ArchiveRecord>;

@@ -60,6 +60,7 @@ export async function testApp(opts: Partial<AppOptions> = {}) {
     port: PORT,
     dbPath: ':memory:',
     configPath: path.join(dir, 'config.json'),
+    archiveRoot: path.join(dir, 'archive'),
     secrets: createMemorySecretStore(),
     runner: fakeRunner(),
     glab: fakeForge('glab', 'glab 1.0'),
@@ -67,5 +68,5 @@ export async function testApp(opts: Partial<AppOptions> = {}) {
     ...opts,
   });
   app.addHook('onClose', async () => fs.rmSync(dir, { recursive: true, force: true }));
-  return { app, dir, configPath: path.join(dir, 'config.json') };
+  return { app, dir, configPath: path.join(dir, 'config.json'), archiveRoot: path.join(dir, 'archive') };
 }

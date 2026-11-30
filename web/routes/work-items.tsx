@@ -6,6 +6,7 @@ import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { ArchiveSection } from '@/components/archive-panel';
 import { Links } from '@/components/links';
 import { Notes, SpecPath, Todos } from '@/components/work-item-extras';
 
@@ -155,9 +156,11 @@ export function WorkItemDetailPage({ id }: { id: string }) {
           Created {new Date(data.createdAt).toLocaleString()} · last activity {ago(data.lastActivityAt)}
         </p>
       </header>
+      <ArchiveSection item={data} />
       {/* Remount on server change so uncontrolled inputs pick up new values. */}
       <form
         key={data.updatedAt}
+        inert={data.status === 'Archived'}
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
@@ -168,14 +171,14 @@ export function WorkItemDetailPage({ id }: { id: string }) {
         <Field label="Title"><Input name="title" defaultValue={data.title} required /></Field>
         <Field label="Status" hint="Changed by you only; suggestions arrive later.">
           <Select name="status" defaultValue={data.status}>
-            {WORK_ITEM_STATUSES.map((s) => <option key={s}>{s}</option>)}
+            {WORK_ITEM_STATUSES.filter((s) => s !== 'Archived' || data.status === 'Archived').map((s) => <option key={s}>{s}</option>)}
           </Select>
         </Field>
         <Field label="Jira key" hint={data.jiraStatus ? `Jira status: ${data.jiraStatus} (read-only, from the last sync)` : undefined}>
           <Input name="jiraKey" defaultValue={data.jiraKey ?? ''} />
         </Field>
         {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
-        <div className="flex gap-2 sm:col-span-2">
+        <div className="flex gap-2 sm:col-span-2" hidden={data.status === 'Archived'}>
           <Button type="submit" disabled={save.isPending}>Save</Button>
           <Button
             variant="destructive"
@@ -185,10 +188,13 @@ export function WorkItemDetailPage({ id }: { id: string }) {
           </Button>
         </div>
       </form>
-      <Links item={data} />
-      <SpecPath item={data} />
-      <Todos workItemId={data.id} />
-      <Notes item={data} />
+      {/* Archived items are read-only: the server refuses edits, and the controls are disabled here. */}
+      <div inert={data.status === 'Archived'} className="space-y-6">
+        <Links item={data} />
+        <SpecPath item={data} />
+        <Todos workItemId={data.id} />
+        <Notes item={data} />
+      </div>
     </div>
   );
 }

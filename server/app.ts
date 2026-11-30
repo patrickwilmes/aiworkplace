@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import {
@@ -18,6 +19,7 @@ import { ProjectsRootError, Scanner } from './scanner.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
+import { registerArchiveRoutes } from './routes/archive.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
 import { checkSetup } from './setup.ts';
@@ -36,6 +38,8 @@ export interface AppOptions {
   runner?: Runner;
   scanTtlMs?: number;
   watchIntervalMs?: number;
+  /** Where Archive writes its files. Defaults to ~/.aiworkplace/archive. */
+  archiveRoot?: string;
   /** Test seam: builds the Jira client. Defaults to the real read-only REST client. */
   jiraClient?: (conn: JiraConnection) => JiraClient;
   configPath?: string;
@@ -59,6 +63,7 @@ export interface AppContext {
   statusCache: StatusCache;
   baseRefs: BaseRefResolver;
   watcher: StatusWatcher;
+  archiveRoot: string;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -76,6 +81,7 @@ export async function buildApp(opts: AppOptions) {
     jiraClient: opts.jiraClient ?? ((c) => createJiraClient(c)),
     jiraLastSync: null,
   } as AppContext;
+  ctx.archiveRoot = opts.archiveRoot ?? path.join(os.homedir(), '.aiworkplace', 'archive');
   ctx.statusCache = new StatusCache(runner);
   ctx.baseRefs = new BaseRefResolver(runner);
   ctx.watcher = new StatusWatcher(ctx.db, ctx.statusCache, ctx.baseRefs, (p) => ctx.hub.publish({ type: 'worktree-status', data: { path: p } }), opts.watchIntervalMs);
@@ -87,6 +93,26 @@ export async function buildApp(opts: AppOptions) {
   });
 
   registerOriginGuard(app, opts.port);
+
+  // Archived Work Items are read-only: every mutation that belongs to one is refused in one place.
+  app.addHook('preHandler', async (req, reply) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return;
+    const p = req.url.split('?')[0]!;
+    let workItemId: number | undefined;
+    let m: RegExpExecArray | null;
+    if (/^\/api\/work-items\/(\d+)\/archive$/.test(p)) return; // the archive action itself
+    if ((m = /^\/api\/work-items\/(\d+)(?:\/(?:todos(?:\/order)?|worktrees|links))?$/.exec(p))) workItemId = Number(m[1]);
+    else if ((m = /^\/api\/todos\/(\d+)$/.exec(p))) {
+      workItemId = (ctx.db.sqlite.prepare('select work_item_id w from todos where id = ?').get(Number(m[1])) as { w: number } | undefined)?.w;
+    } else if ((m = /^\/api\/links\/(\d+)(?:\/(?!open$).*)?$/.exec(p))) {
+      workItemId = (ctx.db.sqlite.prepare('select work_item_id w from links where id = ?').get(Number(m[1])) as { w: number } | undefined)?.w;
+    }
+    if (workItemId === undefined) return;
+    const row = ctx.db.sqlite.prepare('select status from work_items where id = ?').get(workItemId) as { status: string } | undefined;
+    if (row?.status === 'Archived') {
+      return reply.code(409).send({ error: 'archived', message: 'This Work Item is archived and read-only.' });
+    }
+  });
 
   app.get('/api/health', async () =>
     HealthResponse.parse({
@@ -356,6 +382,7 @@ export async function buildApp(opts: AppOptions) {
 
   registerWorktreeRoutes(app, ctx);
   registerChangesRoutes(app, ctx);
+  registerArchiveRoutes(app, ctx);
 
   app.delete('/api/work-items/:id', async (req, reply) => {
     if (!deleteWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRunner } from './exec.ts';
+import type { AppOptions } from './app.ts';
 import { HOST, testApp } from './testutil.ts';
 
 export const rm = (p: string) => fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -51,8 +52,8 @@ export async function fixture(files: Record<string, string> = { 'f.txt': 'one\n'
 export type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 /** An app whose Projects Root is the fixture, with `wt` linked to a new Work Item. */
-export async function bootLinked(f: Fixture) {
-  const t = await testApp({ runner });
+export async function bootLinked(f: Fixture, opts: Partial<AppOptions> = {}) {
+  const t = await testApp({ runner, ...opts });
   const call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
     t.app.inject({ method, url, headers: HOST, payload });
   const s = (await call('GET', '/api/settings')).json();

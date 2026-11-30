@@ -77,3 +77,11 @@ export const links = sqliteTable(
     uniqueIndex('links_worktree_path').on(t.worktreePath),
   ],
 );
+
+/** What was preserved when a Work Item was archived. The files live in `archiveDir`. */
+export const archiveRecords = sqliteTable('archive_records', {
+  workItemId: integer('work_item_id').primaryKey().references(() => workItems.id, { onDelete: 'cascade' }),
+  archivedAt: integer('archived_at').notNull(),
+  archiveDir: text('archive_dir').notNull(),
+  summaryJson: text('summary_json').notNull(),
+});
