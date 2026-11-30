@@ -39,10 +39,26 @@ export const Settings = z.object({
 export type Settings = z.infer<typeof Settings>;
 
 /** What the API returns: settings plus whether a Jira token exists. The token itself is never returned. */
-export const SettingsResponse = Settings.extend({ jiraTokenSet: z.boolean() });
+export const SettingsResponse = Settings.extend({ jiraTokenSet: z.boolean(), feedbackTokenSet: z.boolean() });
 export type SettingsResponse = z.infer<typeof SettingsResponse>;
 
 export const JiraTokenBody = z.object({ token: z.string().min(1).max(4096) });
+export const FeedbackTokenBody = JiraTokenBody;
+
+// ---------- In-app Feedback ----------
+
+export const FEEDBACK_TITLE_MAX = 120;
+export const FEEDBACK_DESCRIPTION_MAX = 5000;
+
+export const FeedbackBody = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(FEEDBACK_TITLE_MAX, `Title must be at most ${FEEDBACK_TITLE_MAX} characters`),
+  description: z.string().trim().min(1, 'Description is required').max(FEEDBACK_DESCRIPTION_MAX, `Description must be at most ${FEEDBACK_DESCRIPTION_MAX} characters`),
+  bug: z.boolean(),
+});
+export type FeedbackBody = z.infer<typeof FeedbackBody>;
+
+export const FeedbackResponse = z.object({ url: z.string(), number: z.number().int() });
+export type FeedbackResponse = z.infer<typeof FeedbackResponse>;
 
 // ---------- Setup health (ticket 002) ----------
 
