@@ -628,3 +628,23 @@ export const AttentionResponse = z.object({
   generatedAt: z.number(),
 });
 export type AttentionResponse = z.infer<typeof AttentionResponse>;
+
+// ---------- Derived status (ticket 017) ----------
+
+export const DerivedStatus = z.object({
+  aggregate: z.object({
+    links: z.number().int(),
+    withMr: z.number().int(),
+    open: z.number().int(),
+    draft: z.number().int(),
+    merged: z.number().int(),
+    closed: z.number().int(),
+    /** Merge Requests that could not be read right now. */
+    unknown: z.number().int(),
+    label: z.string(),
+  }),
+  /** A transition worth offering. Applying it is always the user's click; the server never does. */
+  suggestion: z.object({ to: WorkItemStatus, reason: z.string() }).nullable(),
+  warnings: z.array(z.string()),
+});
+export type DerivedStatus = z.infer<typeof DerivedStatus>;

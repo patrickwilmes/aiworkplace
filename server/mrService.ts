@@ -31,6 +31,10 @@ export class MrViewService {
     return { row, mr, adapter };
   }
 
+  clear(): void {
+    this.cache.clear();
+  }
+
   private static wrap(e: unknown): unknown {
     return e instanceof ForgeCliError ? new WorktreeError('forge_failed', e.message, 502) : e;
   }

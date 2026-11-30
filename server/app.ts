@@ -20,6 +20,7 @@ import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { MrViewService } from './mrService.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
+import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
@@ -388,6 +389,11 @@ export async function buildApp(opts: AppOptions) {
   registerChangesRoutes(app, ctx);
   registerArchiveRoutes(app, ctx);
   app.get('/api/attention', async () => computeAttention(ctx));
+  // Suggestions only: nothing here ever changes a Work Item's status.
+  app.get('/api/work-items/:id/derived', async (req, reply) => {
+    const item = getWorkItem(ctx.db, Number((req.params as { id: string }).id));
+    return item ? computeDerived(ctx, item) : reply.code(404).send({ error: 'not_found', message: 'Work Item not found' });
+  });
 
   app.delete('/api/work-items/:id', async (req, reply) => {
     if (!deleteWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);

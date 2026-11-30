@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { AttentionStrip } from '@/components/attention-strip';
+import { DerivedStatusBar } from '@/components/derived-status';
 import { ArchiveSection } from '@/components/archive-panel';
 import { Links } from '@/components/links';
 import { Notes, SpecPath, Todos } from '@/components/work-item-extras';
@@ -158,6 +159,7 @@ export function WorkItemDetailPage({ id }: { id: string }) {
           Created {new Date(data.createdAt).toLocaleString()} · last activity {ago(data.lastActivityAt)}
         </p>
       </header>
+      <DerivedStatusBar item={data} />
       <ArchiveSection item={data} />
       {/* Remount on server change so uncontrolled inputs pick up new values. */}
       <form
