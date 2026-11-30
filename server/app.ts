@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import {
-  CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
+  CreateWorkItemBody, FeedbackStatus, FeedbackTokenBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
   UpdateWorkItemBody, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
-import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
+import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
   clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
@@ -131,7 +131,11 @@ export async function buildApp(opts: AppOptions) {
 
   // ---- Settings & Setup (ticket 002) ----
   const settingsResponse = async () =>
-    SettingsResponse.parse({ ...ctx.config.load(), jiraTokenSet: await ctx.secrets.has(JIRA_TOKEN) });
+    SettingsResponse.parse({
+      ...ctx.config.load(),
+      jiraTokenSet: await ctx.secrets.has(JIRA_TOKEN),
+      feedbackTokenSet: await ctx.secrets.has(FEEDBACK_TOKEN),
+    });
 
   app.get('/api/settings', settingsResponse);
   app.put('/api/settings', async (req, reply) => {
@@ -155,6 +159,21 @@ export async function buildApp(opts: AppOptions) {
     await ctx.secrets.delete(JIRA_TOKEN);
     return settingsResponse();
   });
+  app.put('/api/settings/feedback-token', async (req, reply) => {
+    const parsed = FeedbackTokenBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_token', message: 'A token is required' });
+    try {
+      await ctx.secrets.set(FEEDBACK_TOKEN, parsed.data.token);
+    } catch (e) {
+      return reply.code(500).send({ error: 'keychain_error', message: e instanceof Error ? e.message : 'Keychain error' });
+    }
+    return settingsResponse();
+  });
+  app.delete('/api/settings/feedback-token', async () => {
+    await ctx.secrets.delete(FEEDBACK_TOKEN);
+    return settingsResponse();
+  });
+  app.get('/api/feedback/status', async () => FeedbackStatus.parse({ configured: await ctx.secrets.has(FEEDBACK_TOKEN) }));
   app.get('/api/setup', async () =>
     SetupResponse.parse(
       await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN), ctx.jiraLastSync),

@@ -46,3 +46,4 @@ export function createMemorySecretStore(initial: Record<string, string> = {}): S
 }
 
 export const JIRA_TOKEN = 'jira-token';
+export const FEEDBACK_TOKEN = 'feedback-token';
