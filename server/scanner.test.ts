@@ -92,7 +92,7 @@ describe('scanner against throwaway repos', () => {
     let t = 1000;
     let spawns = 0;
     const real = createRunner();
-    const counting = { run: (...a: Parameters<typeof real.run>) => (spawns++, real.run(...a)) };
+    const counting = { ...real, run: (...a: Parameters<typeof real.run>) => (spawns++, real.run(...a)) };
     const sc = new Scanner(counting, 500, () => t);
     expect((await sc.scan(settings())).cached).toBe(false);
     const first = spawns;
@@ -108,7 +108,7 @@ describe('scanner against throwaway repos', () => {
   it('shares one scan between concurrent requests', async () => {
     let spawns = 0;
     const real = createRunner();
-    const sc = new Scanner({ run: (...a) => (spawns++, real.run(...a)) });
+    const sc = new Scanner({ ...real, run: (...a) => (spawns++, real.run(...a)) });
     await Promise.all([sc.scan(settings()), sc.scan(settings()), sc.scan(settings())]);
     expect(spawns).toBe(4 * 2); // 4 repos x 2 git calls, once
   });
@@ -118,6 +118,7 @@ describe('scanner against throwaway repos', () => {
     for (let i = 0; i < 20; i++) await repo(many, `r${String(i).padStart(2, '0')}`, undefined, false);
     let active = 0, peak = 0;
     const slow = {
+      launch: async () => {},
       run: async () => {
         peak = Math.max(peak, ++active);
         await new Promise((r) => setTimeout(r, 5));

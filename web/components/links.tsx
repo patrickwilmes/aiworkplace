@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from '@tanstack/react-router';
-import { LinkList, ScanResult, type DanglingReason, type Link, type WorkItem } from '@shared/schemas';
+import { LinkList, ScanResult, type DanglingReason, type LaunchTarget, type Link, type WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +16,14 @@ const reasonText: Record<DanglingReason, string> = {
 };
 
 function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
+  const vscode = useFeature('vscode');
+  const [error, setError] = useState<string | null>(null);
+  const open = useMutation({
+    mutationFn: (target: LaunchTarget) => apiSend('POST', `/api/links/${link.id}/open`, { target }),
+    onSuccess: () => setError(null),
+    onError: (e) => setError(e.message),
+  });
+  const canOpen = link.state === 'ok' && !!link.worktreePath;
   return (
     <li className="space-y-1 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -27,9 +35,18 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
         )}
         {!link.managed && <Badge variant="outline">repo no longer managed</Badge>}
         <span className="flex-1" />
+        {canOpen && (
+          <>
+            <Button variant="outline" disabled={!vscode.available || open.isPending} title={vscode.reason ?? undefined}
+              aria-label={`Open ${link.repoName} ${link.branch} in VS Code`} onClick={() => open.mutate('vscode')}>VS Code</Button>
+            <Button variant="outline" disabled={open.isPending} aria-label={`Open ${link.repoName} ${link.branch} in terminal`} onClick={() => open.mutate('terminal')}>Terminal</Button>
+            <Button variant="outline" disabled={open.isPending} aria-label={`Open ${link.repoName} ${link.branch} in Claude Code`} onClick={() => open.mutate('claude')}>Claude</Button>
+          </>
+        )}
         <Button variant="ghost" aria-label={`Unlink ${link.repoName} ${link.branch}`} onClick={onUnlink}>Unlink</Button>
       </div>
       {link.worktreePath && <p className="break-all font-mono text-xs text-muted-foreground">{link.worktreePath}</p>}
+ {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {link.reason && <p role="status" className="text-sm text-destructive">{reasonText[link.reason]}</p>}
     </li>
   );

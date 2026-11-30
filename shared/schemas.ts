@@ -19,7 +19,10 @@ export type SseEvent = z.infer<typeof SseEvent>;
 export const DEFAULT_JQL = 'assignee = currentUser() AND resolution = Unresolved';
 
 /** A launch command is an argv template; `{path}` is replaced per argument, never shell-interpolated. */
-const ArgvTemplate = z.array(z.string().min(1)).min(1);
+const ArgvTemplate = z
+  .array(z.string().min(1))
+  .min(1)
+  .refine((a) => !a[0]!.includes('{path}'), 'The program (first word) cannot contain {path}');
 
 export const Settings = z.object({
   projectsRoot: z.string().min(1),
@@ -320,3 +323,8 @@ export const LinkList = z.array(Link);
 
 export const CreateWorktreeBody = z.object({ repoPath: z.string().min(1) });
 export const AttachWorktreeBody = z.object({ repoPath: z.string().min(1), worktreePath: z.string().min(1) });
+
+export const LAUNCH_TARGETS = ['vscode', 'terminal', 'claude'] as const;
+export const LaunchTarget = z.enum(LAUNCH_TARGETS);
+export type LaunchTarget = z.infer<typeof LaunchTarget>;
+export const LaunchBody = z.object({ target: LaunchTarget });

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 export interface ExecOptions {
   cwd?: string;
@@ -28,6 +28,11 @@ export class ExecError extends Error {
 
 export interface Runner {
   run(cmd: string, args: readonly string[], opts?: ExecOptions): Promise<ExecResult>;
+  /**
+   * Starts a long-lived program (editor, terminal) that must outlive this request and is never
+   * waited for. Same rules as `run`: argv array, no shell. Rejects only if it cannot be started.
+   */
+  launch(cmd: string, args: readonly string[], opts?: { cwd?: string }): Promise<void>;
 }
 
 /** Counting semaphore that bounds how many processes run at once. */
@@ -65,6 +70,19 @@ export function createRunner(config: RunnerConfig = {}): Runner {
   const defaultTimeout = config.defaultTimeoutMs ?? 30_000;
 
   return {
+    async launch(cmd, args, opts = {}) {
+      if (typeof cmd !== 'string' || !cmd || !Array.isArray(args) || args.some((a) => typeof a !== 'string')) {
+        throw new ExecError('cmd must be a string and args an array of strings', 'invalid', String(cmd), []);
+      }
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(cmd, [...args], { cwd: opts.cwd, detached: true, stdio: 'ignore', shell: false, windowsHide: true });
+        child.once('error', (e) => reject(new ExecError(`failed to run ${cmd}: ${e.message}`, 'spawn', cmd, args)));
+        child.once('spawn', () => {
+          child.unref();
+          resolve();
+        });
+      });
+    },
     async run(cmd, args, opts = {}) {
       if (typeof cmd !== 'string' || !cmd || !Array.isArray(args) || args.some((a) => typeof a !== 'string')) {
         throw new ExecError('cmd must be a string and args an array of strings', 'invalid', String(cmd), []);

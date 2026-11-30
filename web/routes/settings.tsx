@@ -93,10 +93,10 @@ export function SettingsPage() {
             <Input name="jiraEmail" type="email" defaultValue={data.jiraEmail} />
           </Field>
           <Field label="Jira JQL"><Input name="jiraJql" defaultValue={data.jiraJql} required /></Field>
-          <Field label="Terminal launch command" hint="Arguments separated by spaces; {path} is replaced with the worktree path.">
+          <Field label="Terminal launch command" hint="Program and arguments separated by spaces; {path} is replaced with the worktree path. No shell is involved. e.g. wezterm start --cwd {path}">
             <Input name="launchTerminal" defaultValue={data.launchTerminal.join(' ')} required />
           </Field>
-          <Field label="Claude Code launch command" hint="Same format as above.">
+          <Field label="Claude Code launch command" hint="Same format. To start Claude Code in a new terminal, e.g. wezterm start --cwd {path} -- claude">
             <Input name="launchClaude" defaultValue={data.launchClaude.join(' ')} required />
           </Field>
           <Field label="Stale after (days)"><Input name="stalenessDays" type="number" min={1} defaultValue={data.stalenessDays} required /></Field>

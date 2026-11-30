@@ -10,10 +10,19 @@ export const PORT = 4011;
 export const HOST = { host: `127.0.0.1:${PORT}` };
 
 /** Fake process runner: map "cmd arg arg" prefixes to results; unlisted commands behave as not installed. */
-export function fakeRunner(responses: Record<string, Partial<ExecResult>> = {}): Runner & { calls: string[][] } {
+export function fakeRunner(
+  responses: Record<string, Partial<ExecResult>> = {},
+): Runner & { calls: string[][]; launches: Array<{ argv: string[]; cwd?: string }> } {
   const calls: string[][] = [];
+  const launches: Array<{ argv: string[]; cwd?: string }> = [];
   return {
     calls,
+    launches,
+    async launch(cmd, args, opts) {
+      launches.push({ argv: [cmd, ...args], cwd: opts?.cwd });
+      const known = Object.keys(responses).some((k) => k === cmd || k.startsWith(`${cmd} `));
+      if (!known) throw new ExecError(`failed to run ${cmd}: ENOENT`, 'spawn', cmd, args);
+    },
     async run(cmd, args) {
       calls.push([cmd, ...args]);
       const key = Object.keys(responses).find((k) => [cmd, ...args].join(' ').startsWith(k));

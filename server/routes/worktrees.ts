@@ -1,7 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { AttachWorktreeBody, CreateWorktreeBody, LinkList } from '../../shared/schemas.ts';
+import { AttachWorktreeBody, CreateWorktreeBody, LaunchBody, LinkList } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
+import { ExecError } from '../exec.ts';
+import { buildLaunch, isDirectory } from '../launch.ts';
+import { links } from '../db/schema.ts';
+import { eq } from 'drizzle-orm';
 import { getWorkItem } from '../workItems.ts';
 import { attachWorktree, createWorktree, deleteLink, listLinks, WorktreeError } from '../worktrees.ts';
 
@@ -53,6 +57,29 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
       return reply.code(404).send({ error: 'not_found', message: 'Link not found' });
     }
     ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
+  });
+
+  // Open a linked worktree in VS Code, a terminal, or Claude Code. The path always comes from the
+  // stored Link, never from the request.
+  app.post('/api/links/:linkId/open', async (req, reply) => {
+    const parsed = LaunchBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request', message: 'target must be vscode, terminal or claude' });
+    const link = ctx.db.db.select().from(links).where(eq(links.id, Number((req.params as { linkId: string }).linkId))).get();
+    if (!link) return reply.code(404).send({ error: 'not_found', message: 'Link not found' });
+    if (!link.worktreePath || !isDirectory(link.worktreePath)) {
+      return reply.code(409).send({ error: 'worktree_missing', message: 'This worktree no longer exists on disk.' });
+    }
+    const [cmd, ...args] = buildLaunch(parsed.data.target, ctx.config.load(), link.worktreePath);
+    try {
+      await ctx.runner.launch(cmd!, args, { cwd: link.worktreePath });
+    } catch (e) {
+      if (e instanceof ExecError && e.kind === 'spawn') {
+        const fix = parsed.data.target === 'vscode' ? 'Install the `code` command (see Setup).' : 'Check the launch command in Settings.';
+        return reply.code(503).send({ error: 'launch_failed', message: `Could not start \`${cmd}\`. ${fix}` });
+      }
+      throw e;
+    }
     return reply.code(204).send();
   });
 }
