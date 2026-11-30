@@ -136,13 +136,13 @@ describe('scanner against throwaway repos', () => {
     await expect(new Scanner(createRunner()).scan({ projectsRoot: '/definitely/not/here', gitlabHosts: [] })).rejects.toBeInstanceOf(ProjectsRootError);
   });
 
-  it('reports a per-repo error instead of failing the whole scan', async () => {
+  it('flags an unreadable repo as ambiguous instead of failing the whole scan', async () => {
     const broken = fs.mkdtempSync(path.join(os.tmpdir(), 'aiw-broken-'));
     fs.mkdirSync(path.join(broken, 'bad', '.git'), { recursive: true }); // .git dir with no repo inside
     await repo(broken, 'good');
     const res = await new Scanner(createRunner()).scan({ projectsRoot: broken, gitlabHosts: [] });
-    expect(res.repositories.find((r) => r.name === 'good')!.error).toBeNull();
-    expect(res.repositories.find((r) => r.name === 'bad')!.error).toBeTruthy();
+    expect(res.repositories.map((r) => r.name)).toEqual(['good']);
+    expect(res.ambiguous.map((a) => [a.name, a.kind])).toEqual([['bad', 'broken_git']]);
     rm(broken);
   });
 });

@@ -187,6 +187,68 @@ export const WorktreeInfo = z.object({
 });
 export type WorktreeInfo = z.infer<typeof WorktreeInfo>;
 
+export const ManagedConfig = z.object({
+  branchPrefix: z.string(),
+  baseBranch: z.string().nullable(),
+  forgeOverride: Forge.nullable(),
+});
+export type ManagedConfig = z.infer<typeof ManagedConfig>;
+
+export const AMBIGUITY_KINDS = [
+  'stray_worktree',
+  'orphaned_worktree',
+  'main_missing',
+  'prunable_worktree',
+  'nested_repo',
+  'broken_git',
+] as const;
+export const AmbiguityKind = z.enum(AMBIGUITY_KINDS);
+export type AmbiguityKind = z.infer<typeof AmbiguityKind>;
+
+export const CheckoutDecision = z.enum(['repository', 'worktree', 'ignore']);
+export type CheckoutDecision = z.infer<typeof CheckoutDecision>;
+
+export const AmbiguousCheckout = z.object({
+  path: z.string(),
+  name: z.string(),
+  kind: AmbiguityKind,
+  /** Why the scan cannot classify this directory, in plain words. Distinct per kind. */
+  explanation: z.string(),
+  /** The main checkout this directory seems to belong to, when it can be read from git metadata. */
+  mainPath: z.string().nullable(),
+  /** Which resolutions make sense for this kind. */
+  options: z.array(CheckoutDecision),
+  decision: z.object({ decision: CheckoutDecision, worktreeOf: z.string().nullable() }).nullable(),
+});
+export type AmbiguousCheckout = z.infer<typeof AmbiguousCheckout>;
+
+export const DecideCheckoutBody = z.object({
+  path: z.string().min(1),
+  decision: CheckoutDecision,
+  worktreeOf: z.string().min(1).nullish(),
+});
+
+/** Conservative git ref fragment: no spaces, no `..`, no leading `-`. */
+const RefPart = z
+  .string()
+  .trim()
+  .max(120)
+  .regex(/^[A-Za-z0-9._/-]*$/, 'Use letters, digits, ".", "_", "-" and "/" only')
+  .refine((v) => !v.includes('..') && !v.startsWith('-') && !v.includes('//') && !v.endsWith('.lock'), 'Not a valid branch name');
+
+export const ManageRepoBody = z.object({
+  path: z.string().min(1),
+  branchPrefix: RefPart.default(''),
+  baseBranch: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v : null))
+    .pipe(RefPart.min(1).nullable()),
+  forgeOverride: Forge.nullish().transform((v) => v ?? null),
+});
+export type ManageRepoBody = z.infer<typeof ManageRepoBody>;
+
 export const RepositoryInfo = z.object({
   path: z.string(),
   name: z.string(),
@@ -199,6 +261,8 @@ export const RepositoryInfo = z.object({
   worktrees: z.array(WorktreeInfo),
   /** Set when git could not be queried for this repository. */
   error: z.string().nullable(),
+  /** Non-null when the user opted this Repository in to Work Item features. */
+  managed: ManagedConfig.nullable(),
 });
 export type RepositoryInfo = z.infer<typeof RepositoryInfo>;
 
@@ -207,6 +271,7 @@ export const ScanResult = z.object({
   scannedAt: z.number(),
   cached: z.boolean(),
   repositories: z.array(RepositoryInfo),
+  ambiguous: z.array(AmbiguousCheckout),
 });
 export type ScanResult = z.infer<typeof ScanResult>;
 

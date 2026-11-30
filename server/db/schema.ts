@@ -40,3 +40,19 @@ export const inboxTickets = sqliteTable('inbox_tickets', {
   seen: integer('seen', { mode: 'boolean' }).notNull().default(true),
   fetchedAt: integer('fetched_at').notNull(),
 });
+
+export const managedRepos = sqliteTable('managed_repos', {
+  path: text('path').primaryKey(),
+  branchPrefix: text('branch_prefix').notNull().default(''),
+  baseBranch: text('base_branch'),
+  forgeOverride: text('forge_override'),
+  createdAt: integer('created_at').notNull(),
+});
+
+/** The user's resolution of an Ambiguous Checkout. Never inferred, only recorded. */
+export const checkoutDecisions = sqliteTable('checkout_decisions', {
+  path: text('path').primaryKey(),
+  decision: text('decision').notNull(),
+  worktreeOf: text('worktree_of'),
+  decidedAt: integer('decided_at').notNull(),
+});

@@ -5,12 +5,15 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
+  UpdateWorkItemBody, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
+import {
+  clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
+} from './repos.ts';
 import { ProjectsRootError, Scanner } from './scanner.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
@@ -114,13 +117,83 @@ export async function buildApp(opts: AppOptions) {
   );
 
   // ---- Scanner (ticket 003) ----
+  const scanNow = (force = false) =>
+    ctx.scanner.scan(ctx.config.load(), force, promotedPaths(ctx.db));
+  const scanResult = async (force = false) => compose(ctx.db, await scanNow(force));
+  const scanFailure = (e: unknown, reply: { code(n: number): { send(b: unknown): unknown } }) => {
+    if (e instanceof ProjectsRootError) return reply.code(400).send({ error: 'projects_root_unreadable', message: e.message });
+    throw e;
+  };
+  const pathQuery = (req: { query: unknown }) => String((req.query as { path?: string }).path ?? '');
+
   app.get('/api/repositories', async (req, reply) => {
     const refresh = (req.query as { refresh?: string }).refresh;
     try {
-      return await ctx.scanner.scan(ctx.config.load(), refresh === '1' || refresh === 'true');
+      return await scanResult(refresh === '1' || refresh === 'true');
     } catch (e) {
-      if (e instanceof ProjectsRootError) return reply.code(400).send({ error: 'projects_root_unreadable', message: e.message });
-      throw e;
+      return scanFailure(e, reply);
+    }
+  });
+
+  // ---- Managed Repositories & Ambiguous Checkouts (ticket 004) ----
+  app.put('/api/managed-repos', async (req, reply) => {
+    const parsed = ManageRepoBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_managed_repo', message: z.prettifyError(parsed.error) });
+    try {
+      const scan = await scanNow();
+      if (!scan.repositories.some((r) => r.path === parsed.data.path)) {
+        return reply.code(404).send({ error: 'not_a_repository', message: 'That path is not a known Repository. Rescan or resolve it first.' });
+      }
+      setManaged(ctx.db, parsed.data);
+      ctx.hub.publish({ type: 'repositories' });
+      return compose(ctx.db, scan);
+    } catch (e) {
+      return scanFailure(e, reply);
+    }
+  });
+  app.delete('/api/managed-repos', async (req, reply) => {
+    if (!unmanage(ctx.db, pathQuery(req))) return reply.code(404).send({ error: 'not_found', message: 'Repository is not managed' });
+    ctx.hub.publish({ type: 'repositories' });
+    try {
+      return await scanResult();
+    } catch (e) {
+      return scanFailure(e, reply);
+    }
+  });
+  app.put('/api/checkout-decisions', async (req, reply) => {
+    const parsed = DecideCheckoutBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_decision', message: z.prettifyError(parsed.error) });
+    const { path: p, decision } = parsed.data;
+    const worktreeOf = parsed.data.worktreeOf ?? null;
+    try {
+      const scan = await scanNow();
+      const item = scan.ambiguous.find((a) => a.path === p);
+      if (!item) return reply.code(404).send({ error: 'not_ambiguous', message: 'That path is not a currently flagged Ambiguous Checkout.' });
+      if (!item.options.includes(decision)) {
+        return reply.code(400).send({ error: 'decision_not_allowed', message: `"${decision}" is not a valid resolution for this kind of checkout (${item.kind}).` });
+      }
+      if (decision === 'worktree') {
+        if (!worktreeOf) return reply.code(400).send({ error: 'invalid_decision', message: 'Say which Repository this is a Worktree of.' });
+        if (!scan.repositories.some((r) => r.path === worktreeOf)) {
+          return reply.code(400).send({ error: 'unknown_repository', message: 'The chosen Repository is not a known Repository.' });
+        }
+      } else if (worktreeOf) {
+        return reply.code(400).send({ error: 'invalid_decision', message: 'worktreeOf only applies to the "worktree" resolution.' });
+      }
+      setDecision(ctx.db, p, decision, decision === 'worktree' ? worktreeOf : null);
+      ctx.hub.publish({ type: 'repositories' });
+      return await scanResult(); // promoting to Repository changes the scan key, so this rescans
+    } catch (e) {
+      return scanFailure(e, reply);
+    }
+  });
+  app.delete('/api/checkout-decisions', async (req, reply) => {
+    if (!clearDecision(ctx.db, pathQuery(req))) return reply.code(404).send({ error: 'not_found', message: 'No decision recorded for that path' });
+    ctx.hub.publish({ type: 'repositories' });
+    try {
+      return await scanResult();
+    } catch (e) {
+      return scanFailure(e, reply);
     }
   });
 

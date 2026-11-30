@@ -1,5 +1,5 @@
 # 004 Managed repositories and ambiguous checkouts
-Status: todo | Milestone: 1 | Blocked by: 003
+Status: done | Milestone: 1 | Blocked by: 003
 
 Mark repos as Managed (branch prefix, optional base branch). Flag Ambiguous Checkouts (inconsistent `.git` file/dir, orphaned or prunable worktrees, nested repos, worktree whose main repo is missing) and let the user resolve: Repository / Worktree of X / ignore. Decisions persist.
 
