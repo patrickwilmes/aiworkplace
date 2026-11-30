@@ -303,6 +303,23 @@ export const LinkState = z.enum(['ok', 'dangling']);
 export const DanglingReason = z.enum(['repo_missing', 'repo_unreadable', 'worktree_missing', 'worktree_unregistered']);
 export type DanglingReason = z.infer<typeof DanglingReason>;
 
+export const WorktreeStatus = z.object({
+  dirty: z.boolean(),
+  staged: z.number().int().nonnegative(),
+  unstaged: z.number().int().nonnegative(),
+  untracked: z.number().int().nonnegative(),
+  conflicted: z.number().int().nonnegative(),
+  /** Commits on this branch that exist on no remote. */
+  unpushed: z.number().int().nonnegative().nullable(),
+  /** Compared against the upstream if the branch has one, otherwise against the base branch. */
+  compare: z.enum(['upstream', 'base']).nullable(),
+  compareRef: z.string().nullable(),
+  ahead: z.number().int().nonnegative().nullable(),
+  behind: z.number().int().nonnegative().nullable(),
+  readAt: z.number(),
+});
+export type WorktreeStatus = z.infer<typeof WorktreeStatus>;
+
 export const Link = z.object({
   id: z.number().int(),
   workItemId: z.number().int(),
@@ -317,6 +334,8 @@ export const Link = z.object({
   /** Branch currently checked out in the worktree, read live; differs from `branch` if it was switched. */
   liveBranch: z.string().nullable(),
   managed: z.boolean(),
+  /** Live git status; null when the link is dangling or git could not be read. */
+  status: WorktreeStatus.nullable(),
 });
 export type Link = z.infer<typeof Link>;
 export const LinkList = z.array(Link);

@@ -17,6 +17,7 @@ import {
 import { ProjectsRootError, Scanner } from './scanner.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
+import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
 import { checkSetup } from './setup.ts';
 import {
@@ -33,6 +34,7 @@ export interface AppOptions {
   webDir?: string;
   runner?: Runner;
   scanTtlMs?: number;
+  watchIntervalMs?: number;
   /** Test seam: builds the Jira client. Defaults to the real read-only REST client. */
   jiraClient?: (conn: JiraConnection) => JiraClient;
   configPath?: string;
@@ -53,6 +55,9 @@ export interface AppContext {
   scanner: Scanner;
   jiraClient: (conn: JiraConnection) => JiraClient;
   jiraLastSync: { ok: boolean; message: string; at: number } | null;
+  statusCache: StatusCache;
+  baseRefs: BaseRefResolver;
+  watcher: StatusWatcher;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -69,9 +74,16 @@ export async function buildApp(opts: AppOptions) {
     scanner: new Scanner(runner, opts.scanTtlMs),
     jiraClient: opts.jiraClient ?? ((c) => createJiraClient(c)),
     jiraLastSync: null,
-  };
+  } as AppContext;
+  ctx.statusCache = new StatusCache(runner);
+  ctx.baseRefs = new BaseRefResolver(runner);
+  ctx.watcher = new StatusWatcher(ctx.db, ctx.statusCache, ctx.baseRefs, (p) => ctx.hub.publish({ type: 'worktree-status', data: { path: p } }), opts.watchIntervalMs);
+  ctx.hub.onSize = (n) => ctx.watcher.setClients(n);
   app.decorate('ctx', ctx);
-  app.addHook('onClose', async () => ctx.db.sqlite.close());
+  app.addHook('onClose', async () => {
+    ctx.watcher.stop();
+    ctx.db.sqlite.close();
+  });
 
   registerOriginGuard(app, opts.port);
 

@@ -1,12 +1,34 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from '@tanstack/react-router';
-import { LinkList, ScanResult, type DanglingReason, type LaunchTarget, type Link, type WorkItem } from '@shared/schemas';
+import { LinkList, ScanResult, SettingsResponse, type WorktreeStatus, type DanglingReason, type LaunchTarget, type Link, type WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/field';
+
+function StatusBadges({ status }: { status: WorktreeStatus | null }) {
+  if (!status) return <Badge variant="outline" title="git status could not be read">status unknown</Badge>;
+  const parts = [
+    status.staged && `${status.staged} staged`,
+    status.unstaged && `${status.unstaged} modified`,
+    status.untracked && `${status.untracked} untracked`,
+  ].filter(Boolean).join(', ');
+  return (
+    <>
+      {status.conflicted > 0 && <Badge variant="destructive">{status.conflicted} conflicted</Badge>}
+      {status.dirty ? <Badge variant="destructive" title={parts}>dirty</Badge> : <Badge variant="outline">clean</Badge>}
+      {status.unpushed ? <Badge variant="destructive" title="Commits that exist on no remote">{status.unpushed} unpushed</Badge> : null}
+      {status.compare && (status.ahead || status.behind) ? (
+        <Badge variant="outline" title={`Compared with ${status.compareRef}`}>
+          {status.ahead ? `↑${status.ahead}` : ''}{status.ahead && status.behind ? ' ' : ''}{status.behind ? `↓${status.behind}` : ''}
+          <span className="ml-1 text-muted-foreground">{status.compare === 'upstream' ? 'upstream' : 'base'}</span>
+        </Badge>
+      ) : null}
+    </>
+  );
+}
 
 const reasonText: Record<DanglingReason, string> = {
   repo_missing: 'The Repository folder no longer exists.',
@@ -30,6 +52,7 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
         <span className="font-medium">{link.repoName}</span>
         <code className="text-xs">{link.branch}</code>
         {link.state === 'dangling' ? <Badge variant="destructive">dangling</Badge> : <Badge variant="success">ok</Badge>}
+        {link.state === 'ok' && <StatusBadges status={link.status} />}
         {link.liveBranch && link.liveBranch !== link.branch && (
           <Badge variant="outline" title="The worktree currently has a different branch checked out">now on {link.liveBranch}</Badge>
         )}
@@ -56,7 +79,19 @@ export function Links({ item }: { item: WorkItem }) {
   const qc = useQueryClient();
   const git = useFeature('git');
   const key = ['work-items', String(item.id), 'links'];
-  const links = useQuery({ queryKey: key, queryFn: () => apiGet(`/api/work-items/${item.id}/links`, LinkList) });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
+  const links = useQuery({
+    queryKey: key,
+    queryFn: () => apiGet(`/api/work-items/${item.id}/links`, LinkList),
+    // Safety-net poll (visible tabs only); the live stream normally gets there first.
+    refetchInterval: (settings.data?.pollIntervalMinutes ?? 5) * 60_000,
+    refetchOnWindowFocus: true,
+  });
+  const refresh = useMutation({
+    mutationFn: () => apiGet(`/api/work-items/${item.id}/links?refresh=1`, LinkList),
+    onSuccess: (d) => qc.setQueryData(key, d),
+    onError: (e) => setError(e.message),
+  });
   const repos = useQuery({ queryKey: ['repositories'], queryFn: () => apiGet('/api/repositories', ScanResult), staleTime: 30_000 });
   const managed = repos.data?.repositories.filter((r) => r.managed) ?? [];
 
@@ -92,7 +127,10 @@ export function Links({ item }: { item: WorkItem }) {
 
   return (
     <section aria-label="Worktrees" className="space-y-2">
-      <h2 className="text-sm font-semibold text-muted-foreground">Worktrees</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-muted-foreground">Worktrees</h2>
+        <Button variant="ghost" disabled={refresh.isPending} onClick={() => refresh.mutate()}>{refresh.isPending ? 'Refreshing…' : 'Refresh'}</Button>
+      </div>
       {links.error && <p role="alert" className="text-sm text-destructive">{links.error.message}</p>}
       {links.data && links.data.length === 0 && <p className="text-sm text-muted-foreground">No worktrees linked yet.</p>}
       {links.data && links.data.length > 0 && (

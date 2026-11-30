@@ -17,9 +17,14 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
     throw e;
   };
 
+  const links_ = (id: number, force = false) =>
+    listLinks(ctx.db, ctx.runner, id, { cache: ctx.statusCache, bases: ctx.baseRefs, force });
+
+  // `?refresh=1` bypasses the short status cache (the manual Refresh button).
   app.get('/api/work-items/:id/links', async (req, reply) => {
     if (!getWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
-    return LinkList.parse(await listLinks(ctx.db, ctx.runner, idOf(req)));
+    const refresh = (req.query as { refresh?: string }).refresh;
+    return LinkList.parse(await links_(idOf(req), refresh === '1' || refresh === 'true'));
   });
 
   app.post('/api/work-items/:id/worktrees', async (req, reply) => {
@@ -34,7 +39,7 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
     }
     ctx.scanner.invalidate();
     ctx.hub.publish({ type: 'work-items' });
-    return reply.code(201).send(await listLinks(ctx.db, ctx.runner, item.id));
+    return reply.code(201).send(await links_(item.id));
   });
 
   app.post('/api/work-items/:id/links', async (req, reply) => {
@@ -48,7 +53,7 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
       return fail(reply, e);
     }
     ctx.hub.publish({ type: 'work-items' });
-    return reply.code(201).send(await listLinks(ctx.db, ctx.runner, item.id));
+    return reply.code(201).send(await links_(item.id));
   });
 
   // Removes only the link; the worktree itself is untouched (retiring one is the Archive flow).

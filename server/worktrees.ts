@@ -7,6 +7,7 @@ import { links, workItems } from './db/schema.ts';
 import type { Runner } from './exec.ts';
 import { parseWorktreeList } from './gitParse.ts';
 import { managedMap } from './repos.ts';
+import type { BaseRefResolver, StatusCache } from './worktreeStatus.ts';
 
 /** A failure with an HTTP status and a stable code, safe to show to the user. */
 export class WorktreeError extends Error {
@@ -159,7 +160,13 @@ export function deleteLink(d: Db, id: number, now = Date.now()): boolean {
 }
 
 /** Reads each link's current state from git. A vanished worktree is reported, never thrown. */
-export async function listLinks(d: Db, runner: Runner, workItemId: number): Promise<Link[]> {
+export interface StatusDeps {
+  cache: StatusCache;
+  bases: BaseRefResolver;
+  force?: boolean;
+}
+
+export async function listLinks(d: Db, runner: Runner, workItemId: number, status?: StatusDeps): Promise<Link[]> {
   const rows = d.db.select().from(links).where(eq(links.workItemId, workItemId)).orderBy(links.id).all();
   const managed = managedMap(d);
   const perRepo = new Map<string, Promise<ReturnType<typeof parseWorktreeList> | null>>();
@@ -187,10 +194,15 @@ export async function listLinks(d: Db, runner: Runner, workItemId: number): Prom
         else liveBranch = wt.branch;
       }
     }
+    let wtStatus = null;
+    if (!reason && r.worktreePath && status) {
+      const baseRef = await status.bases.resolve(r.repoPath, managed.get(r.repoPath)?.baseBranch ?? null);
+      wtStatus = await status.cache.get({ path: r.worktreePath, baseRef }, status.force);
+    }
     return {
       id: r.id, workItemId: r.workItemId, repoPath: r.repoPath, repoName: path.basename(r.repoPath),
       branch: r.branch, worktreePath: r.worktreePath, mrRef: r.mrRef,
-      state: reason ? 'dangling' : 'ok', reason, liveBranch, managed: managed.has(r.repoPath),
+      state: reason ? 'dangling' : 'ok', reason, liveBranch, managed: managed.has(r.repoPath), status: wtStatus,
     };
   }));
 }

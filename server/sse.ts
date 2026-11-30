@@ -6,12 +6,18 @@ type Client = (event: SseEvent) => void;
 /** In-process pub/sub fanned out to connected browsers over SSE. */
 export class EventHub {
   private clients = new Set<Client>();
+  /** Called with the new client count whenever a browser connects or disconnects. */
+  onSize?: (n: number) => void;
   publish(event: SseEvent): void {
     for (const c of this.clients) c(event);
   }
   subscribe(client: Client): () => void {
     this.clients.add(client);
-    return () => this.clients.delete(client);
+    this.onSize?.(this.clients.size);
+    return () => {
+      this.clients.delete(client);
+      this.onSize?.(this.clients.size);
+    };
   }
   get size(): number {
     return this.clients.size;
