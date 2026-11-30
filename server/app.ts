@@ -11,6 +11,7 @@ import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
+import { ProjectsRootError, Scanner } from './scanner.ts';
 import { checkSetup } from './setup.ts';
 import {
   createWorkItem, deleteWorkItem, DuplicateKeyError, getWorkItem, listWorkItems, updateWorkItem,
@@ -25,6 +26,7 @@ export interface AppOptions {
   dbPath: string;
   webDir?: string;
   runner?: Runner;
+  scanTtlMs?: number;
   configPath?: string;
   secrets?: SecretStore;
   glab?: ForgeAdapter;
@@ -40,6 +42,7 @@ export interface AppContext {
   secrets: SecretStore;
   glab: ForgeAdapter;
   gh: ForgeAdapter;
+  scanner: Scanner;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -53,6 +56,7 @@ export async function buildApp(opts: AppOptions) {
     secrets: opts.secrets ?? createKeychainStore(runner),
     glab: opts.glab ?? createGlabAdapter(runner),
     gh: opts.gh ?? createGhAdapter(runner),
+    scanner: new Scanner(runner, opts.scanTtlMs),
   };
   app.decorate('ctx', ctx);
   app.addHook('onClose', async () => ctx.db.sqlite.close());
@@ -100,6 +104,17 @@ export async function buildApp(opts: AppOptions) {
       await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN)),
     ),
   );
+
+  // ---- Scanner (ticket 003) ----
+  app.get('/api/repositories', async (req, reply) => {
+    const refresh = (req.query as { refresh?: string }).refresh;
+    try {
+      return await ctx.scanner.scan(ctx.config.load(), refresh === '1' || refresh === 'true');
+    } catch (e) {
+      if (e instanceof ProjectsRootError) return reply.code(400).send({ error: 'projects_root_unreadable', message: e.message });
+      throw e;
+    }
+  });
 
   // ---- Work Items (ticket 005) ----
   const idOf = (req: { params: unknown }) => {

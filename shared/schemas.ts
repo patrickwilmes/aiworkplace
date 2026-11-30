@@ -160,3 +160,43 @@ export const UpdateTodoBody = z
   .object({ text: z.string().trim().min(1, 'To-do text is required').max(500), done: z.boolean() })
   .partial();
 export const ReorderTodosBody = z.object({ ids: z.array(z.number().int()) });
+
+// ---------- Scanner (ticket 003) ----------
+
+export const Forge = z.enum(['gitlab', 'github', 'unknown']);
+export type Forge = z.infer<typeof Forge>;
+
+export const WorktreeInfo = z.object({
+  path: z.string(),
+  branch: z.string().nullable(),
+  head: z.string().nullable(),
+  isMain: z.boolean(),
+  bare: z.boolean(),
+  detached: z.boolean(),
+  locked: z.boolean(),
+  prunable: z.boolean(),
+});
+export type WorktreeInfo = z.infer<typeof WorktreeInfo>;
+
+export const RepositoryInfo = z.object({
+  path: z.string(),
+  name: z.string(),
+  branch: z.string().nullable(),
+  forge: Forge,
+  remoteUrl: z.string().nullable(),
+  remoteHost: z.string().nullable(),
+  /** Linked worktrees only (the main checkout is not counted). */
+  worktreeCount: z.number().int().nonnegative(),
+  worktrees: z.array(WorktreeInfo),
+  /** Set when git could not be queried for this repository. */
+  error: z.string().nullable(),
+});
+export type RepositoryInfo = z.infer<typeof RepositoryInfo>;
+
+export const ScanResult = z.object({
+  projectsRoot: z.string(),
+  scannedAt: z.number(),
+  cached: z.boolean(),
+  repositories: z.array(RepositoryInfo),
+});
+export type ScanResult = z.infer<typeof ScanResult>;

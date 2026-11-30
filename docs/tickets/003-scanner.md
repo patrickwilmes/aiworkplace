@@ -1,5 +1,5 @@
 # 003 Scanner: repositories and worktrees
-Status: todo | Milestone: 1 | Blocked by: 002
+Status: done | Milestone: 1 | Blocked by: 002
 
 Scan the Projects Root for git repositories and their worktrees via `git worktree list --porcelain`. Infer Forge from `origin` host (GitLab hostname mapped in settings, github.com = GitHub).
 
