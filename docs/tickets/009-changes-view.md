@@ -1,5 +1,5 @@
 # 009 Changes view: diff, stage, commit, amend
-Status: todo | Milestone: 1 | Blocked by: 007
+Status: done | Milestone: 1 | Blocked by: 007
 
 Changed-files list, per-file diff, stage/unstage per file and per hunk (`git apply --cached` from generated patches), commit message, amend.
 

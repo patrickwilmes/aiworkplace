@@ -4,12 +4,13 @@ import { Link as RouterLink } from '@tanstack/react-router';
 import { Link } from '@shared/schemas';
 import { apiGet } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { ChangesPanel } from '@/components/changes-panel';
 import { CommitsPanel } from '@/components/commits-panel';
 
-type Tab = 'commits';
+type Tab = 'changes' | 'commits';
 
 export function WorktreePage({ id }: { id: number }) {
-  const [tab, setTab] = useState<Tab>('commits');
+  const [tab, setTab] = useState<Tab>('changes');
   const { data, error, isPending } = useQuery({
     queryKey: ['links', id],
     queryFn: () => apiGet(`/api/links/${id}`, Link),
@@ -31,12 +32,13 @@ export function WorktreePage({ id }: { id: number }) {
       ) : (
         <>
           <div role="tablist" className="flex gap-1 border-b border-border">
-            {(['commits'] as const).map((t) => (
+            {(['changes', 'commits'] as const).map((t) => (
               <Button key={t} role="tab" aria-selected={tab === t} variant={tab === t ? 'default' : 'ghost'} onClick={() => setTab(t)}>
-                {t === 'commits' ? 'Commits' : t}
+                {t === 'changes' ? 'Changes' : 'Commits'}
               </Button>
             ))}
           </div>
+          {tab === 'changes' && <ChangesPanel linkId={id} />}
           {tab === 'commits' && <CommitsPanel linkId={id} />}
         </>
       )}

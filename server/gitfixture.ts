@@ -13,6 +13,13 @@ export async function git(cwd: string, ...args: string[]) {
   return r.stdout.trim();
 }
 
+/** Repo-level identity so commits made *by the app* do not depend on the machine's global git config. */
+export async function configureIdentity(dir: string) {
+  await git(dir, 'config', 'user.name', 'Tester');
+  await git(dir, 'config', 'user.email', 't@t');
+  await git(dir, 'config', 'commit.gpgsign', 'false');
+}
+
 const roots: string[] = [];
 export const cleanupFixtures = () => roots.splice(0).forEach(rm);
 
@@ -35,6 +42,7 @@ export async function fixture(files: Record<string, string> = { 'f.txt': 'one\n'
   fs.mkdirSync(projects);
   await git(projects, 'clone', '-q', origin, 'app');
   const repo = path.join(projects, 'app');
+  await configureIdentity(repo);
   const wt = path.join(base, 'wt');
   await git(repo, 'worktree', 'add', '-q', '--no-track', wt, '-b', 'feat', 'origin/main');
   return { base, seed, origin, projects, repo, wt };

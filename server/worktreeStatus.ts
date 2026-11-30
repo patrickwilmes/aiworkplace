@@ -45,10 +45,12 @@ export interface StatusTarget {
 }
 
 const TIMEOUT = 20_000;
+/** Status reads must not take the index lock (they would race a concurrent stage or commit). */
+const READ_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
 
 /** Three cheap, local git calls (no network). Returns null if the worktree cannot be read. */
 export async function readWorktreeStatus(runner: Runner, t: StatusTarget, now = Date.now()): Promise<WorktreeStatus | null> {
-  const st = await runner.run('git', ['status', '--porcelain=v2', '--branch'], { cwd: t.path, timeoutMs: TIMEOUT });
+  const st = await runner.run('git', ['status', '--porcelain=v2', '--branch'], { cwd: t.path, timeoutMs: TIMEOUT, env: READ_ENV });
   if (st.exitCode !== 0) return null;
   const p = parseStatusV2(st.stdout);
 

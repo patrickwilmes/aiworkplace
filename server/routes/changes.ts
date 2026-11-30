@@ -1,5 +1,8 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { CommitBody, StageBody } from '../../shared/schemas.ts';
+import { z } from 'zod';
+import { commit, fileDiff, getChanges, stage, unstage } from '../changes.ts';
 import type { AppContext } from '../app.ts';
 import { commitDetail, commitLog } from '../commits.ts';
 import { links } from '../db/schema.ts';
@@ -46,6 +49,68 @@ export function registerChangesRoutes(app: FastifyInstance, ctx: AppContext): vo
     try {
       const l = await resolveLink(ctx, linkId(req));
       return await commitDetail(ctx.runner, l.worktreePath, (req.params as { sha: string }).sha);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  // ---- Changes (ticket 009) ----
+  /** Anything that edits the worktree must drop cached status and tell open browsers. */
+  const touched = (l: ResolvedLink, bumpActivity = false) => {
+    ctx.statusCache.invalidate(l.worktreePath);
+    if (bumpActivity) {
+      const now = Date.now();
+      ctx.db.sqlite.prepare('update work_items set updated_at = ?, last_activity_at = ? where id = ?').run(now, now, l.workItemId);
+    }
+    ctx.hub.publish({ type: 'worktree-status', data: { path: l.worktreePath } });
+  };
+  const bad = (reply: FastifyReply, e: z.ZodError) => reply.code(400).send({ error: 'invalid_request', message: z.prettifyError(e) });
+
+  app.get('/api/links/:linkId/changes', async (req, reply) => {
+    try {
+      return await getChanges(ctx.runner, (await resolveLink(ctx, linkId(req))).worktreePath);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  // GET /api/links/:id/diff?path=&origPath=&staged=1&untracked=1
+  app.get('/api/links/:linkId/diff', async (req, reply) => {
+    const q = req.query as { path?: string; origPath?: string; staged?: string; untracked?: string };
+    try {
+      const l = await resolveLink(ctx, linkId(req));
+      const file = await fileDiff(ctx.runner, l.worktreePath, {
+        path: q.path ?? '', origPath: q.origPath || null, staged: q.staged === '1', untracked: q.untracked === '1',
+      });
+      return { file };
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  for (const [route, fn] of [['stage', stage], ['unstage', unstage]] as const) {
+    app.post(`/api/links/:linkId/${route}`, async (req, reply) => {
+      const parsed = StageBody.safeParse(req.body);
+      if (!parsed.success) return bad(reply, parsed.error);
+      try {
+        const l = await resolveLink(ctx, linkId(req));
+        await fn(ctx.runner, l.worktreePath, parsed.data);
+        touched(l);
+        return await getChanges(ctx.runner, l.worktreePath);
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+  }
+
+  app.post('/api/links/:linkId/commit', async (req, reply) => {
+    const parsed = CommitBody.safeParse(req.body);
+    if (!parsed.success) return bad(reply, parsed.error);
+    try {
+      const l = await resolveLink(ctx, linkId(req));
+      await commit(ctx.runner, l.worktreePath, parsed.data);
+      touched(l, true);
+      return await getChanges(ctx.runner, l.worktreePath);
     } catch (e) {
       return fail(reply, e);
     }

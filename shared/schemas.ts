@@ -405,3 +405,42 @@ export const CommitDetail = CommitSummary.extend({
   files: z.array(DiffFile),
 });
 export type CommitDetail = z.infer<typeof CommitDetail>;
+
+export const ChangedFile = z.object({
+  path: z.string(),
+  /** Previous path for renames/copies. */
+  origPath: z.string().nullable(),
+  /** Two-letter porcelain code, e.g. "M.", ".M", "??", "UU". */
+  code: z.string(),
+  staged: z.boolean(),
+  unstaged: z.boolean(),
+  untracked: z.boolean(),
+  conflicted: z.boolean(),
+});
+export type ChangedFile = z.infer<typeof ChangedFile>;
+
+export const ChangesResponse = z.object({
+  branch: z.string().nullable(),
+  files: z.array(ChangedFile),
+  /** The commit at HEAD, for amend; null on an unborn branch. */
+  head: z
+    .object({ sha: z.string(), subject: z.string(), body: z.string(), pushed: z.boolean() })
+    .nullable(),
+});
+export type ChangesResponse = z.infer<typeof ChangesResponse>;
+
+export const FileDiffResponse = z.object({ file: DiffFile.nullable() });
+
+export const StageBody = z.object({
+  path: z.string().min(1),
+  origPath: z.string().min(1).nullish(),
+  /** Hunk ids from the diff being viewed. Omit to stage/unstage the whole file. */
+  hunks: z.array(z.string()).min(1).optional(),
+});
+export type StageBody = z.infer<typeof StageBody>;
+
+export const CommitBody = z.object({
+  message: z.string().max(20_000).default(''),
+  amend: z.boolean().default(false),
+});
+export type CommitBody = z.infer<typeof CommitBody>;
