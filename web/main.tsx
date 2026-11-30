@@ -9,7 +9,7 @@ import { InboxPage } from './routes/inbox';
 import { RepositoriesPage } from './routes/repositories';
 import { SettingsPage } from './routes/settings';
 import { SetupPage } from './routes/setup';
-import { WorktreePage } from './routes/worktree';
+import { TABS, WorktreePage, type Tab } from './routes/worktree';
 import { WorkItemDetailPage, WorkItemsPage } from './routes/work-items';
 import './index.css';
 
@@ -53,9 +53,11 @@ const reposRoute = createRoute({ getParentRoute: () => rootRoute, path: '/reposi
 const worktreeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/links/$id',
+  validateSearch: (s: Record<string, unknown>): { tab?: Tab } => ({ tab: TABS.find((t) => t === s.tab) }),
   component: function Worktree() {
     const { id } = worktreeRoute.useParams();
-    return <WorktreePage key={id} id={Number(id)} />;
+    const { tab } = worktreeRoute.useSearch();
+    return <WorktreePage key={`${id}-${tab ?? ''}`} id={Number(id)} initialTab={tab} />;
   },
 });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });

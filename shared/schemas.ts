@@ -594,3 +594,37 @@ export type MergeRequestView = z.infer<typeof MergeRequestView>;
 
 export const JobLog = z.object({ jobId: z.string(), tail: z.string(), truncated: z.boolean() });
 export type JobLog = z.infer<typeof JobLog>;
+
+// ---------- Needs Attention (ticket 016) ----------
+
+export const ATTENTION_KINDS = ['failing_pipeline', 'review_comments', 'unpushed_commits', 'dirty_worktree', 'ambiguous_checkouts', 'stale_work_item'] as const;
+export const AttentionKind = z.enum(ATTENTION_KINDS);
+export type AttentionKind = z.infer<typeof AttentionKind>;
+
+/** Where fixing the problem happens. The UI turns this into a route. */
+export const AttentionTarget = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('link'), linkId: z.number().int(), workItemId: z.number().int(), tab: z.enum(['changes', 'commits', 'mr']) }),
+  z.object({ type: z.literal('work-item'), workItemId: z.number().int() }),
+  z.object({ type: z.literal('repositories') }),
+]);
+export type AttentionTarget = z.infer<typeof AttentionTarget>;
+
+export const AttentionItem = z.object({
+  id: z.string(),
+  kind: AttentionKind,
+  severity: z.enum(['high', 'medium', 'low']),
+  /** Work Item key this belongs to, when it belongs to one. */
+  workItemKey: z.string().nullable(),
+  title: z.string(),
+  detail: z.string(),
+  target: AttentionTarget,
+});
+export type AttentionItem = z.infer<typeof AttentionItem>;
+
+export const AttentionResponse = z.object({
+  items: z.array(AttentionItem),
+  /** Things that could not be checked (forge unreachable, unreadable root, ...). Never hides the rest. */
+  warnings: z.array(z.string()),
+  generatedAt: z.number(),
+});
+export type AttentionResponse = z.infer<typeof AttentionResponse>;

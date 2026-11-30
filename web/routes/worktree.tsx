@@ -8,10 +8,11 @@ import { ChangesPanel } from '@/components/changes-panel';
 import { MergeRequestPanel } from '@/components/merge-request-panel';
 import { CommitsPanel } from '@/components/commits-panel';
 
-type Tab = 'changes' | 'commits' | 'mr';
+export type Tab = 'changes' | 'commits' | 'mr';
+export const TABS: readonly Tab[] = ['changes', 'commits', 'mr'];
 
-export function WorktreePage({ id }: { id: number }) {
-  const [tab, setTab] = useState<Tab>('changes');
+export function WorktreePage({ id, initialTab }: { id: number; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'changes');
   const { data, error, isPending } = useQuery({
     queryKey: ['links', id],
     queryFn: () => apiGet(`/api/links/${id}`, Link),

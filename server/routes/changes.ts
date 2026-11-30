@@ -3,9 +3,6 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { CommitBody, StageBody } from '../../shared/schemas.ts';
 import { z } from 'zod';
 import { CreateMergeRequestBody } from '../../shared/schemas.ts';
-import { MergeRequestView, JobLog } from '../../shared/schemas.ts';
-import { ForgeCliError } from '../forge.ts';
-import { parseMrRef } from '../worktrees.ts';
 import { createMergeRequest, mergeRequestDraft, pushBranch } from '../push.ts';
 import { getWorkItem } from '../workItems.ts';
 import { commit, fileDiff, getChanges, stage, unstage } from '../changes.ts';
@@ -162,40 +159,10 @@ export function registerChangesRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
 
   // ---- Merge Request and Pipeline view (ticket 012). Read-only. ----
-  // Short in-memory cache only: the forge is the source of truth (ADR-0001).
-  const MR_TTL = 30_000;
-  const mrCache = new Map<number, { at: number; view: MergeRequestView }>();
-  const mrTarget = async (id: number) => {
-    const row = ctx.db.db.select().from(links).where(eq(links.id, id)).get();
-    if (!row) throw new WorktreeError('not_found', 'Link not found', 404);
-    const mr = parseMrRef(row.mrRef);
-    if (!mr) throw new WorktreeError('no_merge_request', 'No Merge Request has been opened for this branch yet.', 404);
-    if (!isDirectory(row.repoPath)) throw new WorktreeError('repo_missing', 'The Repository folder no longer exists.', 409);
-    const adapter = mr.forge === 'gitlab' ? ctx.glab : ctx.gh;
-    if ((await adapter.version()) === null) throw new WorktreeError('forge_cli_missing', `\`${adapter.cli}\` is not installed. See Setup.`, 503);
-    return { row, mr, adapter };
-  };
-  const forgeFail = (e: unknown) => {
-    if (e instanceof ForgeCliError) return new WorktreeError('forge_failed', e.message, 502);
-    return e;
-  };
-
   app.get('/api/links/:linkId/merge-request-status', async (req, reply) => {
-    const id = linkId(req);
     const refresh = (req.query as { refresh?: string }).refresh;
     try {
-      const hit = mrCache.get(id);
-      if (!(refresh === '1' || refresh === 'true') && hit && Date.now() - hit.at < MR_TTL) return hit.view;
-      const { row, mr, adapter } = await mrTarget(id);
-      let snap;
-      try {
-        snap = await adapter.readMergeRequest(row.repoPath, mr.number);
-      } catch (e) {
-        throw forgeFail(e);
-      }
-      const view = MergeRequestView.parse({ ...snap, fetchedAt: Date.now() });
-      mrCache.set(id, { at: Date.now(), view });
-      return view;
+      return await ctx.mrViews.view(linkId(req), refresh === '1' || refresh === 'true');
     } catch (e) {
       return fail(reply, e);
     }
@@ -205,12 +172,7 @@ export function registerChangesRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { jobId } = req.params as { jobId: string };
     if (!/^\d{1,20}$/.test(jobId)) return reply.code(400).send({ error: 'invalid_job', message: 'Not a valid job id.' });
     try {
-      const { row, adapter } = await mrTarget(linkId(req));
-      try {
-        return JobLog.parse({ jobId, ...(await adapter.readJobLog(row.repoPath, jobId)) });
-      } catch (e) {
-        throw forgeFail(e);
-      }
+      return await ctx.mrViews.jobLog(linkId(req), jobId);
     } catch (e) {
       return fail(reply, e);
     }

@@ -6,6 +6,7 @@ import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { AttentionStrip } from '@/components/attention-strip';
 import { ArchiveSection } from '@/components/archive-panel';
 import { Links } from '@/components/links';
 import { Notes, SpecPath, Todos } from '@/components/work-item-extras';
@@ -82,6 +83,7 @@ export function WorkItemsPage() {
 
   return (
     <div className="space-y-6">
+      <AttentionStrip />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Work Items</h1>
         <NewWorkItem />

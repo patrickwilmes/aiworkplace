@@ -18,7 +18,9 @@ import {
 import { ProjectsRootError, Scanner } from './scanner.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
+import { MrViewService } from './mrService.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
+import { computeAttention } from './attention.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
@@ -64,6 +66,7 @@ export interface AppContext {
   baseRefs: BaseRefResolver;
   watcher: StatusWatcher;
   archiveRoot: string;
+  mrViews: MrViewService;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -85,6 +88,7 @@ export async function buildApp(opts: AppOptions) {
   ctx.statusCache = new StatusCache(runner);
   ctx.baseRefs = new BaseRefResolver(runner);
   ctx.watcher = new StatusWatcher(ctx.db, ctx.statusCache, ctx.baseRefs, (p) => ctx.hub.publish({ type: 'worktree-status', data: { path: p } }), opts.watchIntervalMs);
+  ctx.mrViews = new MrViewService(ctx);
   ctx.hub.onSize = (n) => ctx.watcher.setClients(n);
   app.decorate('ctx', ctx);
   app.addHook('onClose', async () => {
@@ -383,6 +387,7 @@ export async function buildApp(opts: AppOptions) {
   registerWorktreeRoutes(app, ctx);
   registerChangesRoutes(app, ctx);
   registerArchiveRoutes(app, ctx);
+  app.get('/api/attention', async () => computeAttention(ctx));
 
   app.delete('/api/work-items/:id', async (req, reply) => {
     if (!deleteWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
