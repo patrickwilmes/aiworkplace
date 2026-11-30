@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { AttachWorktreeBody, CreateWorktreeBody, LaunchBody, LinkList } from '../../shared/schemas.ts';
+import { AttachWorktreeBody, CreateWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { ExecError } from '../exec.ts';
 import { buildLaunch, isDirectory } from '../launch.ts';
@@ -25,6 +25,14 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
     if (!getWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
     const refresh = (req.query as { refresh?: string }).refresh;
     return LinkList.parse(await links_(idOf(req), refresh === '1' || refresh === 'true'));
+  });
+
+  app.get('/api/links/:linkId', async (req, reply) => {
+    const row = ctx.db.db.select().from(links).where(eq(links.id, Number((req.params as { linkId: string }).linkId))).get();
+    if (!row) return reply.code(404).send({ error: 'not_found', message: 'Link not found' });
+    const refresh = (req.query as { refresh?: string }).refresh;
+    const all = await links_(row.workItemId, refresh === '1' || refresh === 'true');
+    return Link.parse(all.find((l) => l.id === row.id));
   });
 
   app.post('/api/work-items/:id/worktrees', async (req, reply) => {

@@ -347,3 +347,61 @@ export const LAUNCH_TARGETS = ['vscode', 'terminal', 'claude'] as const;
 export const LaunchTarget = z.enum(LAUNCH_TARGETS);
 export type LaunchTarget = z.infer<typeof LaunchTarget>;
 export const LaunchBody = z.object({ target: LaunchTarget });
+
+// ---------- Diffs, commits, changes (tickets 009, 010) ----------
+
+export const DiffLine = z.object({
+  type: z.enum(['ctx', 'add', 'del', 'meta']),
+  text: z.string(),
+  oldNo: z.number().int().nullable(),
+  newNo: z.number().int().nullable(),
+});
+export type DiffLine = z.infer<typeof DiffLine>;
+
+export const DiffHunk = z.object({
+  /** Stable identity of the hunk's exact text; used to stage a hunk safely. */
+  id: z.string(),
+  header: z.string(),
+  oldStart: z.number().int(),
+  oldLines: z.number().int(),
+  newStart: z.number().int(),
+  newLines: z.number().int(),
+  lines: z.array(DiffLine),
+});
+export type DiffHunk = z.infer<typeof DiffHunk>;
+
+export const DiffFile = z.object({
+  path: z.string(),
+  oldPath: z.string().nullable(),
+  status: z.enum(['added', 'deleted', 'modified', 'renamed']),
+  binary: z.boolean(),
+  additions: z.number().int(),
+  deletions: z.number().int(),
+  hunks: z.array(DiffHunk),
+});
+export type DiffFile = z.infer<typeof DiffFile>;
+
+export const CommitSummary = z.object({
+  sha: z.string(),
+  shortSha: z.string(),
+  author: z.string(),
+  date: z.string(),
+  subject: z.string(),
+  /** True when the commit exists on no remote. */
+  unpushed: z.boolean(),
+});
+export type CommitSummary = z.infer<typeof CommitSummary>;
+
+export const CommitLog = z.object({
+  /** The ref the log is relative to (`origin/main`), or null when no base is known (then: last commits). */
+  base: z.string().nullable(),
+  commits: z.array(CommitSummary),
+  truncated: z.boolean(),
+});
+export type CommitLog = z.infer<typeof CommitLog>;
+
+export const CommitDetail = CommitSummary.extend({
+  body: z.string(),
+  files: z.array(DiffFile),
+});
+export type CommitDetail = z.infer<typeof CommitDetail>;

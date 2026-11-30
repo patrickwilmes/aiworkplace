@@ -1,0 +1,45 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link as RouterLink } from '@tanstack/react-router';
+import { Link } from '@shared/schemas';
+import { apiGet } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { CommitsPanel } from '@/components/commits-panel';
+
+type Tab = 'commits';
+
+export function WorktreePage({ id }: { id: number }) {
+  const [tab, setTab] = useState<Tab>('commits');
+  const { data, error, isPending } = useQuery({
+    queryKey: ['links', id],
+    queryFn: () => apiGet(`/api/links/${id}`, Link),
+  });
+  if (isPending) return <p>Loading…</p>;
+  if (error) return <p role="alert" className="text-destructive">{error.message}</p>;
+
+  return (
+    <div className="space-y-5">
+      <RouterLink to="/work-items/$id" params={{ id: String(data.workItemId) }} className="text-sm text-muted-foreground underline">← Work Item</RouterLink>
+      <header>
+        <h1 className="text-2xl font-semibold">{data.repoName} <code className="text-lg font-normal">{data.liveBranch ?? data.branch}</code></h1>
+        {data.worktreePath && <p className="break-all font-mono text-xs text-muted-foreground">{data.worktreePath}</p>}
+      </header>
+      {data.state === 'dangling' ? (
+        <p role="alert" className="rounded-[var(--radius)] border border-destructive p-3 text-sm text-destructive">
+          This worktree is no longer available ({data.reason?.replace(/_/g, ' ')}).
+        </p>
+      ) : (
+        <>
+          <div role="tablist" className="flex gap-1 border-b border-border">
+            {(['commits'] as const).map((t) => (
+              <Button key={t} role="tab" aria-selected={tab === t} variant={tab === t ? 'default' : 'ghost'} onClick={() => setTab(t)}>
+                {t === 'commits' ? 'Commits' : t}
+              </Button>
+            ))}
+          </div>
+          {tab === 'commits' && <CommitsPanel linkId={id} />}
+        </>
+      )}
+    </div>
+  );
+}

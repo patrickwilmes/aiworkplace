@@ -60,6 +60,8 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
         <span className="flex-1" />
         {canOpen && (
           <>
+            <RouterLink to="/links/$id" params={{ id: String(link.id) }} className="rounded-[var(--radius)] border border-border px-3 py-1.5 text-sm hover:bg-muted"
+              aria-label={`Details for ${link.repoName} ${link.branch}`}>Details</RouterLink>
             <Button variant="outline" disabled={!vscode.available || open.isPending} title={vscode.reason ?? undefined}
               aria-label={`Open ${link.repoName} ${link.branch} in VS Code`} onClick={() => open.mutate('vscode')}>VS Code</Button>
             <Button variant="outline" disabled={open.isPending} aria-label={`Open ${link.repoName} ${link.branch} in terminal`} onClick={() => open.mutate('terminal')}>Terminal</Button>

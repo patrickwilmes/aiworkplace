@@ -9,6 +9,7 @@ import { InboxPage } from './routes/inbox';
 import { RepositoriesPage } from './routes/repositories';
 import { SettingsPage } from './routes/settings';
 import { SetupPage } from './routes/setup';
+import { WorktreePage } from './routes/worktree';
 import { WorkItemDetailPage, WorkItemsPage } from './routes/work-items';
 import './index.css';
 
@@ -49,10 +50,18 @@ const detailRoute = createRoute({
 });
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: InboxPage });
 const reposRoute = createRoute({ getParentRoute: () => rootRoute, path: '/repositories', component: RepositoriesPage });
+const worktreeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/links/$id',
+  component: function Worktree() {
+    const { id } = worktreeRoute.useParams();
+    return <WorktreePage key={id} id={Number(id)} />;
+  },
+});
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, detailRoute, inboxRoute, reposRoute, settingsRoute, setupRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, inboxRoute, reposRoute, settingsRoute, setupRoute]),
 });
 
 declare module '@tanstack/react-router' {
