@@ -1,0 +1,185 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { CreateWorkItemBody, WORK_ITEM_STATUSES, WorkItem, WorkItemList, type WorkItemStatus } from '@shared/schemas';
+import { apiGet, apiSend } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Field, Input, Select } from '@/components/ui/field';
+
+function ago(ts: number) {
+  const m = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  if (m < 60 * 24) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 60 / 24)}d ago`;
+}
+
+function NewWorkItem() {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: (body: unknown) => apiSend('POST', '/api/work-items', body, WorkItem),
+    onSuccess: () => {
+      setOpen(false);
+      setError(null);
+      void qc.invalidateQueries({ queryKey: ['work-items'] });
+    },
+    onError: (e) => setError(e.message),
+  });
+
+  if (!open) return <Button onClick={() => setOpen(true)}>New Work Item</Button>;
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const parsed = CreateWorkItemBody.safeParse({
+      key: f.get('key'),
+      title: f.get('title'),
+      status: f.get('status'),
+      jiraKey: f.get('jiraKey'),
+    });
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Invalid input');
+    create.mutate(parsed.data);
+  };
+
+  return (
+    <form onSubmit={submit} className="grid w-full gap-3 rounded-[var(--radius)] border border-border p-4 sm:grid-cols-2" aria-label="New Work Item">
+      <Field label="Key" hint="Your own identifier, unique. Use the Jira key if there is one.">
+        <Input name="key" autoFocus required placeholder="PROJ-123" />
+      </Field>
+      <Field label="Title">
+        <Input name="title" required />
+      </Field>
+      <Field label="Status">
+        <Select name="status" defaultValue="Inbox">
+          {WORK_ITEM_STATUSES.filter((s) => s !== 'Archived').map((s) => <option key={s}>{s}</option>)}
+        </Select>
+      </Field>
+      <Field label="Jira key (optional)">
+        <Input name="jiraKey" placeholder="PROJ-123" />
+      </Field>
+      {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
+      <div className="flex gap-2 sm:col-span-2">
+        <Button type="submit" disabled={create.isPending}>Create</Button>
+        <Button variant="ghost" onClick={() => { setOpen(false); setError(null); }}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+export function WorkItemsPage() {
+  const { data, error, isPending } = useQuery({
+    queryKey: ['work-items'],
+    queryFn: () => apiGet('/api/work-items', WorkItemList),
+  });
+  const grouped = new Map<WorkItemStatus, WorkItem[]>(WORK_ITEM_STATUSES.map((s) => [s, []]));
+  data?.forEach((i) => grouped.get(i.status)?.push(i));
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Work Items</h1>
+        <NewWorkItem />
+      </div>
+      {isPending && <p>Loading…</p>}
+      {error && <p role="alert" className="text-destructive">Could not load Work Items: {error.message}</p>}
+      {data?.length === 0 && (
+        <p className="rounded-[var(--radius)] border border-dashed border-border p-6 text-center text-muted-foreground">
+          No Work Items yet. Create one to start tracking an open loop; no Jira or repository needed.
+        </p>
+      )}
+      {data && data.length > 0 && (
+        <div className="space-y-5">
+          {WORK_ITEM_STATUSES.map((status) => {
+            const items = grouped.get(status)!;
+            if (!items.length) return null;
+            return (
+              <section key={status} aria-label={status}>
+                <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+                  {status} <Badge variant="outline">{items.length}</Badge>
+                </h2>
+                <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+                  {items.map((i) => (
+                    <li key={i.id}>
+                      <Link to="/work-items/$id" params={{ id: String(i.id) }} className="flex items-baseline gap-3 px-3 py-2 hover:bg-muted">
+                        <span className="font-mono text-sm">{i.key}</span>
+                        <span className="flex-1 truncate">{i.title}</span>
+                        <span className="text-xs text-muted-foreground">{ago(i.lastActivityAt)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function WorkItemDetailPage({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const { data, error: loadError, isPending } = useQuery({
+    queryKey: ['work-items', id],
+    queryFn: () => apiGet(`/api/work-items/${id}`, WorkItem),
+  });
+  const save = useMutation({
+    mutationFn: (patch: Record<string, unknown>) => apiSend('PATCH', `/api/work-items/${id}`, patch, WorkItem),
+    onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
+    onError: (e) => setError(e.message),
+  });
+  const remove = useMutation({
+    mutationFn: () => apiSend('DELETE', `/api/work-items/${id}`, undefined),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['work-items'] }); void navigate({ to: '/' }); },
+    onError: (e) => setError(e.message),
+  });
+
+  if (isPending) return <p>Loading…</p>;
+  if (loadError || !data) return <p role="alert" className="text-destructive">{loadError?.message ?? 'Not found'}</p>;
+
+  return (
+    <div className="space-y-6">
+      <Link to="/" className="text-sm text-muted-foreground underline">← All Work Items</Link>
+      <header>
+        <p className="font-mono text-sm text-muted-foreground">{data.key}</p>
+        <h1 className="text-2xl font-semibold">{data.title}</h1>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Created {new Date(data.createdAt).toLocaleString()} · last activity {ago(data.lastActivityAt)}
+        </p>
+      </header>
+      {/* Remount on server change so uncontrolled inputs pick up new values. */}
+      <form
+        key={data.updatedAt}
+        className="grid gap-3 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          save.mutate({ title: f.get('title'), status: f.get('status'), jiraKey: f.get('jiraKey') });
+        }}
+      >
+        <Field label="Title"><Input name="title" defaultValue={data.title} required /></Field>
+        <Field label="Status" hint="Changed by you only; suggestions arrive later.">
+          <Select name="status" defaultValue={data.status}>
+            {WORK_ITEM_STATUSES.map((s) => <option key={s}>{s}</option>)}
+          </Select>
+        </Field>
+        <Field label="Jira key"><Input name="jiraKey" defaultValue={data.jiraKey ?? ''} /></Field>
+        {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
+        <div className="flex gap-2 sm:col-span-2">
+          <Button type="submit" disabled={save.isPending}>Save</Button>
+          <Button
+            variant="destructive"
+            onClick={() => { if (window.confirm(`Delete Work Item ${data.key}? This cannot be undone.`)) remove.mutate(); }}
+          >
+            Delete
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

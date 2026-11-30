@@ -13,3 +13,125 @@ export const SseEvent = z.object({
   data: z.unknown().optional(),
 });
 export type SseEvent = z.infer<typeof SseEvent>;
+
+// ---------- Settings (ticket 002) ----------
+
+export const DEFAULT_JQL = 'assignee = currentUser() AND resolution = Unresolved';
+
+/** A launch command is an argv template; `{path}` is replaced per argument, never shell-interpolated. */
+const ArgvTemplate = z.array(z.string().min(1)).min(1);
+
+export const Settings = z.object({
+  projectsRoot: z.string().min(1),
+  gitlabHosts: z.array(z.string().min(1)),
+  jiraHost: z.string(),
+  jiraJql: z.string().min(1),
+  launchTerminal: ArgvTemplate,
+  launchClaude: ArgvTemplate,
+  stalenessDays: z.number().int().min(1).max(365),
+  pollIntervalMinutes: z.number().int().min(1).max(120),
+});
+export type Settings = z.infer<typeof Settings>;
+
+/** What the API returns: settings plus whether a Jira token exists. The token itself is never returned. */
+export const SettingsResponse = Settings.extend({ jiraTokenSet: z.boolean() });
+export type SettingsResponse = z.infer<typeof SettingsResponse>;
+
+export const JiraTokenBody = z.object({ token: z.string().min(1).max(4096) });
+
+// ---------- Setup health (ticket 002) ----------
+
+export const ToolId = z.enum(['git', 'glab', 'gh', 'code']);
+export type ToolId = z.infer<typeof ToolId>;
+
+export const ToolCheck = z.object({
+  id: ToolId,
+  installed: z.boolean(),
+  version: z.string().nullable(),
+  /** Only for forge CLIs: undefined for git/code. */
+  auth: z.object({ ok: z.boolean(), detail: z.string() }).optional(),
+  /** Human-readable fix, present when something is missing or unauthenticated. */
+  fix: z.string().nullable(),
+});
+export type ToolCheck = z.infer<typeof ToolCheck>;
+
+export const Feature = z.enum(['git', 'gitlab', 'github', 'vscode', 'jira']);
+export type Feature = z.infer<typeof Feature>;
+
+export const FeatureState = z.object({
+  feature: Feature,
+  available: z.boolean(),
+  /** Inline explanation to render where the feature would appear. Null when available. */
+  reason: z.string().nullable(),
+});
+export type FeatureState = z.infer<typeof FeatureState>;
+
+export const SetupResponse = z.object({
+  tools: z.array(ToolCheck),
+  jira: z.object({ configured: z.boolean(), tokenSet: z.boolean() }),
+  features: z.array(FeatureState),
+});
+export type SetupResponse = z.infer<typeof SetupResponse>;
+
+// ---------- Work Items (ticket 005) ----------
+
+export const WORK_ITEM_STATUSES = [
+  'Inbox',
+  'Specifying',
+  'Ready',
+  'In progress',
+  'In review',
+  'Done',
+  'Archived',
+] as const;
+export const WorkItemStatus = z.enum(WORK_ITEM_STATUSES);
+export type WorkItemStatus = z.infer<typeof WorkItemStatus>;
+
+export const WorkItem = z.object({
+  id: z.number().int(),
+  key: z.string(),
+  title: z.string(),
+  status: WorkItemStatus,
+  jiraKey: z.string().nullable(),
+  notesMd: z.string(),
+  specPath: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  lastActivityAt: z.number(),
+});
+export type WorkItem = z.infer<typeof WorkItem>;
+
+const Key = z
+  .string()
+  .trim()
+  .min(1, 'Key is required')
+  .max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Key may contain letters, digits, ".", "_" and "-" only');
+const Title = z.string().trim().min(1, 'Title is required').max(300);
+const OptionalJiraKey = z
+  .string()
+  .trim()
+  .max(64)
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+export const CreateWorkItemBody = z.object({
+  key: Key,
+  title: Title,
+  status: WorkItemStatus.default('Inbox'),
+  jiraKey: OptionalJiraKey,
+});
+export type CreateWorkItemBody = z.infer<typeof CreateWorkItemBody>;
+
+export const UpdateWorkItemBody = z
+  .object({
+    title: Title,
+    status: WorkItemStatus,
+    jiraKey: OptionalJiraKey,
+  })
+  .partial();
+export type UpdateWorkItemBody = z.infer<typeof UpdateWorkItemBody>;
+
+export const WorkItemList = z.array(WorkItem);
+
+export const ApiError = z.object({ error: z.string(), message: z.string().optional() });

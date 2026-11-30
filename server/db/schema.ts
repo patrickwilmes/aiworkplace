@@ -7,3 +7,16 @@ export const appMeta = sqliteTable('app_meta', {
   value: text('value').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+export const workItems = sqliteTable('work_items', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  key: text('key').notNull().unique(),
+  title: text('title').notNull(),
+  status: text('status').notNull().default('Inbox'),
+  jiraKey: text('jira_key'),
+  notesMd: text('notes_md').notNull().default(''),
+  specPath: text('spec_path'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  lastActivityAt: integer('last_activity_at').notNull(),
+});

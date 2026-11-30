@@ -1,21 +1,53 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { RouterProvider, createRootRoute, createRoute, createRouter, Outlet } from '@tanstack/react-router';
-import { HealthPage } from './routes/health';
+import {
+  Link, Outlet, RouterProvider, createRootRoute, createRoute, createRouter,
+} from '@tanstack/react-router';
 import { useLiveUpdates } from './lib/live';
+import { SettingsPage } from './routes/settings';
+import { SetupPage } from './routes/setup';
+import { WorkItemDetailPage, WorkItemsPage } from './routes/work-items';
 import './index.css';
 
 const queryClient = new QueryClient();
 
+const navLink = 'rounded-[var(--radius)] px-3 py-1.5 text-sm hover:bg-muted';
+
 function Root() {
   useLiveUpdates();
-  return <Outlet />;
+  return (
+    <>
+      <header className="border-b border-border">
+        <nav aria-label="Main" className="mx-auto flex max-w-4xl items-center gap-1 px-4 py-2">
+          <span className="mr-3 font-semibold">AI Workplace</span>
+          <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium' }} activeOptions={{ exact: true }}>Work Items</Link>
+          <Link to="/settings" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Settings</Link>
+          <Link to="/setup" className={navLink} activeProps={{ className: 'bg-muted font-medium' }}>Setup</Link>
+        </nav>
+      </header>
+      <main className="mx-auto max-w-4xl p-4 sm:p-8">
+        <Outlet />
+      </main>
+    </>
+  );
 }
 
 const rootRoute = createRootRoute({ component: Root });
-const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: HealthPage });
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: WorkItemsPage });
+const detailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/work-items/$id',
+  component: function Detail() {
+    const { id } = detailRoute.useParams();
+    return <WorkItemDetailPage key={id} id={id} />;
+  },
+});
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
+const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
+const router = createRouter({
+  routeTree: rootRoute.addChildren([indexRoute, detailRoute, settingsRoute, setupRoute]),
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

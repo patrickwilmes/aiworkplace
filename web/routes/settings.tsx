@@ -1,0 +1,109 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Settings, SettingsResponse } from '@shared/schemas';
+import { apiGet, apiSend } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Field, Input } from '@/components/ui/field';
+
+const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+const argv = (s: string) => s.split(/\s+/).filter(Boolean);
+
+function JiraToken({ isSet }: { isSet: boolean }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const done = () => { setError(null); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); };
+  const set = useMutation({
+    mutationFn: (token: string) => apiSend('PUT', '/api/settings/jira-token', { token }, SettingsResponse),
+    onSuccess: done,
+    onError: (e) => setError(e.message),
+  });
+  const clear = useMutation({
+    mutationFn: () => apiSend('DELETE', '/api/settings/jira-token', undefined, SettingsResponse),
+    onSuccess: done,
+  });
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const token = String(new FormData(form).get('token') ?? '');
+    if (token) set.mutate(token, { onSuccess: () => form.reset() });
+  };
+  return (
+    <form onSubmit={submit} className="space-y-2" aria-label="Jira token">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        Jira API token {isSet ? <Badge variant="success">stored in Keychain</Badge> : <Badge variant="outline">not set</Badge>}
+      </div>
+      <div className="flex gap-2">
+        <Input name="token" type="password" autoComplete="off" placeholder={isSet ? '•••••••• (enter a new token to replace)' : 'Paste token'} />
+        <Button type="submit" disabled={set.isPending}>{isSet ? 'Replace' : 'Save'}</Button>
+        {isSet && <Button variant="outline" onClick={() => clear.mutate()}>Remove</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">Stored in the macOS Keychain only. It is never shown again or saved to disk.</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </form>
+  );
+}
+
+export function SettingsPage() {
+  const qc = useQueryClient();
+  const { data, error, isPending } = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = useMutation({
+    mutationFn: (body: unknown) => apiSend('PUT', '/api/settings', body, SettingsResponse),
+    onSuccess: () => { setMessage({ ok: true, text: 'Saved.' }); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); },
+    onError: (e) => setMessage({ ok: false, text: e.message }),
+  });
+
+  if (isPending) return <p>Loading…</p>;
+  if (error || !data) return <p role="alert" className="text-destructive">Could not load settings: {error?.message}</p>;
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const parsed = Settings.safeParse({
+      projectsRoot: String(f.get('projectsRoot')).trim(),
+      gitlabHosts: lines(String(f.get('gitlabHosts'))),
+      jiraHost: String(f.get('jiraHost')).trim(),
+      jiraJql: String(f.get('jiraJql')).trim(),
+      launchTerminal: argv(String(f.get('launchTerminal'))),
+      launchClaude: argv(String(f.get('launchClaude'))),
+      stalenessDays: Number(f.get('stalenessDays')),
+      pollIntervalMinutes: Number(f.get('pollIntervalMinutes')),
+    });
+    if (!parsed.success) return setMessage({ ok: false, text: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
+    save.mutate(parsed.data);
+  };
+
+  return (
+    <div className="space-y-8">
+      <h1 className="text-2xl font-semibold">Settings</h1>
+      <form key={JSON.stringify(data)} onSubmit={submit} className="space-y-4" aria-label="Settings">
+        <Field label="Projects Root" hint="Folder scanned for git repositories.">
+          <Input name="projectsRoot" defaultValue={data.projectsRoot} required />
+        </Field>
+        <Field label="GitLab hostnames" hint="One per line. Remotes on these hosts are treated as GitLab (github.com is GitHub).">
+          <textarea name="gitlabHosts" rows={2} defaultValue={data.gitlabHosts.join('\n')} className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-1.5 text-sm" />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Jira host" hint="e.g. yourcompany.atlassian.net. Leave empty to disable Jira.">
+            <Input name="jiraHost" defaultValue={data.jiraHost} />
+          </Field>
+          <Field label="Jira JQL"><Input name="jiraJql" defaultValue={data.jiraJql} required /></Field>
+          <Field label="Terminal launch command" hint="Arguments separated by spaces; {path} is replaced with the worktree path.">
+            <Input name="launchTerminal" defaultValue={data.launchTerminal.join(' ')} required />
+          </Field>
+          <Field label="Claude Code launch command" hint="Same format as above.">
+            <Input name="launchClaude" defaultValue={data.launchClaude.join(' ')} required />
+          </Field>
+          <Field label="Stale after (days)"><Input name="stalenessDays" type="number" min={1} defaultValue={data.stalenessDays} required /></Field>
+          <Field label="Poll interval (minutes)"><Input name="pollIntervalMinutes" type="number" min={1} defaultValue={data.pollIntervalMinutes} required /></Field>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button type="submit" disabled={save.isPending}>Save settings</Button>
+          {message && <p role={message.ok ? 'status' : 'alert'} className={message.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>{message.text}</p>}
+        </div>
+      </form>
+      <JiraToken isSet={data.jiraTokenSet} />
+    </div>
+  );
+}

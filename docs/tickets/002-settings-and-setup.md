@@ -1,5 +1,5 @@
 # 002 Settings and Setup health screen
-Status: todo | Milestone: 1 | Blocked by: 001
+Status: done | Milestone: 1 | Blocked by: 001
 
 Settings (projects root, GitLab hostname(s), Jira host/JQL placeholders, launch commands, staleness days=3, poll interval) persisted in `~/.aiworkplace/config.json`. Setup screen checks `git`, `glab`, `gh`, `code`, and `glab/gh auth status`, with fix instructions.
 

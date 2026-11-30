@@ -3,17 +3,17 @@ import { HealthResponse } from '@shared/schemas';
 import { apiGet } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 
-export function HealthPage() {
+export function HealthPage({ embedded = false }: { embedded?: boolean }) {
   const { data, error, isPending } = useQuery({
     queryKey: ['health'],
     queryFn: () => apiGet('/api/health', HealthResponse),
   });
 
   return (
-    <main className="mx-auto max-w-xl p-8">
-      <h1 className="text-2xl font-semibold">AI Workplace</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Walking skeleton: UI ⇄ server ⇄ SQLite.</p>
-      <section className="mt-6 rounded-[var(--radius)] border border-border p-4" aria-label="Server health">
+    <div>
+      {!embedded && <h1 className="text-2xl font-semibold">AI Workplace</h1>}
+      <h2 className="text-sm font-semibold text-muted-foreground">Server</h2>
+      <section className="mt-2 rounded-[var(--radius)] border border-border p-4" aria-label="Server health">
         {isPending && <p>Checking server…</p>}
         {error && <Badge variant="destructive">Server unreachable</Badge>}
         {data && (
@@ -29,6 +29,6 @@ export function HealthPage() {
           </dl>
         )}
       </section>
-    </main>
+    </div>
   );
 }

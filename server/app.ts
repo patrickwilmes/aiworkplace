@@ -2,7 +2,18 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HealthResponse } from '../shared/schemas.ts';
+import { z } from 'zod';
+import {
+  CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
+  UpdateWorkItemBody,
+} from '../shared/schemas.ts';
+import { ConfigStore, defaultConfigPath } from './config.ts';
+import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
+import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
+import { checkSetup } from './setup.ts';
+import {
+  createWorkItem, deleteWorkItem, DuplicateKeyError, getWorkItem, listWorkItems, updateWorkItem,
+} from './workItems.ts';
 import { openDb, schemaVersion, type Db } from './db/index.ts';
 import { createRunner, type Runner } from './exec.ts';
 import { registerOriginGuard } from './security.ts';
@@ -13,6 +24,10 @@ export interface AppOptions {
   dbPath: string;
   webDir?: string;
   runner?: Runner;
+  configPath?: string;
+  secrets?: SecretStore;
+  glab?: ForgeAdapter;
+  gh?: ForgeAdapter;
   logger?: boolean;
 }
 
@@ -20,14 +35,23 @@ export interface AppContext {
   db: Db;
   runner: Runner;
   hub: EventHub;
+  config: ConfigStore;
+  secrets: SecretStore;
+  glab: ForgeAdapter;
+  gh: ForgeAdapter;
 }
 
 export async function buildApp(opts: AppOptions) {
   const app = Fastify({ logger: opts.logger ?? false });
+  const runner = opts.runner ?? createRunner();
   const ctx: AppContext = {
     db: openDb(opts.dbPath),
-    runner: opts.runner ?? createRunner(),
+    runner,
     hub: new EventHub(),
+    config: new ConfigStore(opts.configPath ?? defaultConfigPath()),
+    secrets: opts.secrets ?? createKeychainStore(runner),
+    glab: opts.glab ?? createGlabAdapter(runner),
+    gh: opts.gh ?? createGhAdapter(runner),
   };
   app.decorate('ctx', ctx);
   app.addHook('onClose', async () => ctx.db.sqlite.close());
@@ -43,6 +67,76 @@ export async function buildApp(opts: AppOptions) {
     }),
   );
   registerSse(app, ctx.hub);
+
+  // ---- Settings & Setup (ticket 002) ----
+  const settingsResponse = async () =>
+    SettingsResponse.parse({ ...ctx.config.load(), jiraTokenSet: await ctx.secrets.has(JIRA_TOKEN) });
+
+  app.get('/api/settings', settingsResponse);
+  app.put('/api/settings', async (req, reply) => {
+    const parsed = Settings.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_settings', message: z.prettifyError(parsed.error) });
+    ctx.config.save(parsed.data);
+    ctx.hub.publish({ type: 'settings' });
+    return settingsResponse();
+  });
+  app.put('/api/settings/jira-token', async (req, reply) => {
+    const parsed = JiraTokenBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_token', message: 'A token is required' });
+    try {
+      await ctx.secrets.set(JIRA_TOKEN, parsed.data.token);
+    } catch (e) {
+      return reply.code(500).send({ error: 'keychain_error', message: e instanceof Error ? e.message : 'Keychain error' });
+    }
+    return settingsResponse(); // never echoes the token
+  });
+  app.delete('/api/settings/jira-token', async () => {
+    await ctx.secrets.delete(JIRA_TOKEN);
+    return settingsResponse();
+  });
+  app.get('/api/setup', async () =>
+    SetupResponse.parse(
+      await checkSetup(ctx, ctx.config.load(), await ctx.secrets.has(JIRA_TOKEN)),
+    ),
+  );
+
+  // ---- Work Items (ticket 005) ----
+  const idOf = (req: { params: unknown }) => {
+    const n = Number((req.params as { id: string }).id);
+    return Number.isInteger(n) ? n : NaN;
+  };
+  const notFound = { error: 'not_found', message: 'Work Item not found' };
+
+  app.get('/api/work-items', async () => listWorkItems(ctx.db));
+  app.get('/api/work-items/:id', async (req, reply) => {
+    const item = getWorkItem(ctx.db, idOf(req));
+    return item ?? reply.code(404).send(notFound);
+  });
+  app.post('/api/work-items', async (req, reply) => {
+    const parsed = CreateWorkItemBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
+    try {
+      const item = createWorkItem(ctx.db, parsed.data);
+      ctx.hub.publish({ type: 'work-items' });
+      return reply.code(201).send(item);
+    } catch (e) {
+      if (e instanceof DuplicateKeyError) return reply.code(409).send({ error: 'duplicate_key', message: e.message });
+      throw e;
+    }
+  });
+  app.patch('/api/work-items/:id', async (req, reply) => {
+    const parsed = UpdateWorkItemBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
+    const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
+    if (!item) return reply.code(404).send(notFound);
+    ctx.hub.publish({ type: 'work-items' });
+    return item;
+  });
+  app.delete('/api/work-items/:id', async (req, reply) => {
+    if (!deleteWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
+  });
 
   if (opts.webDir && fs.existsSync(opts.webDir)) {
     await app.register(fastifyStatic, { root: opts.webDir });
