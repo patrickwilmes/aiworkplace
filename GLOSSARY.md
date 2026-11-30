@@ -52,3 +52,10 @@ The surfaced subset of Work Items with something the user must act on: failing P
 **Archive**:
 The act of retiring a finished Work Item: its local changes are preserved, its Worktrees are deleted, and it leaves the active views.
 _Avoid_: Close, delete, clean up
+
+**Feedback**:
+A bug report or feature request about this app itself, written by the user inside the app and filed as a GitHub issue on the app's own repository. Unrelated to Tickets (Jira) and Work Items.
+_Avoid_: Ticket, Work Item, report
+
+**Feedback Type**:
+Whether Feedback is a Bug or a Feature Request. A Bug is filed ready for an agent to fix directly; a Feature Request is filed for triage and may be left waiting for the user to clarify.
