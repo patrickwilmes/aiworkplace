@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link as RouterLink } from '@tanstack/react-router';
+import { LinkList, ScanResult, type DanglingReason, type Link, type WorkItem } from '@shared/schemas';
+import { apiGet, apiSend } from '@/lib/api';
+import { useFeature } from '@/lib/setup';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/field';
+
+const reasonText: Record<DanglingReason, string> = {
+  repo_missing: 'The Repository folder no longer exists.',
+  repo_unreadable: 'git cannot read this Repository.',
+  worktree_missing: 'The worktree folder was deleted, but git still lists it (run `git worktree prune` in the Repository).',
+  worktree_unregistered: 'The Repository no longer has this worktree.',
+};
+
+function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
+  return (
+    <li className="space-y-1 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{link.repoName}</span>
+        <code className="text-xs">{link.branch}</code>
+        {link.state === 'dangling' ? <Badge variant="destructive">dangling</Badge> : <Badge variant="success">ok</Badge>}
+        {link.liveBranch && link.liveBranch !== link.branch && (
+          <Badge variant="outline" title="The worktree currently has a different branch checked out">now on {link.liveBranch}</Badge>
+        )}
+        {!link.managed && <Badge variant="outline">repo no longer managed</Badge>}
+        <span className="flex-1" />
+        <Button variant="ghost" aria-label={`Unlink ${link.repoName} ${link.branch}`} onClick={onUnlink}>Unlink</Button>
+      </div>
+      {link.worktreePath && <p className="break-all font-mono text-xs text-muted-foreground">{link.worktreePath}</p>}
+      {link.reason && <p role="status" className="text-sm text-destructive">{reasonText[link.reason]}</p>}
+    </li>
+  );
+}
+
+export function Links({ item }: { item: WorkItem }) {
+  const qc = useQueryClient();
+  const git = useFeature('git');
+  const key = ['work-items', String(item.id), 'links'];
+  const links = useQuery({ queryKey: key, queryFn: () => apiGet(`/api/work-items/${item.id}/links`, LinkList) });
+  const repos = useQuery({ queryKey: ['repositories'], queryFn: () => apiGet('/api/repositories', ScanResult), staleTime: 30_000 });
+  const managed = repos.data?.repositories.filter((r) => r.managed) ?? [];
+
+  const [repoPath, setRepoPath] = useState('');
+  const [attachPath, setAttachPath] = useState('');
+  const [mode, setMode] = useState<'create' | 'attach'>('create');
+  const [error, setError] = useState<string | null>(null);
+  const selected = managed.find((r) => r.path === repoPath);
+  const linkedPaths = new Set(links.data?.map((l) => l.worktreePath));
+  const attachable = selected?.worktrees.filter((w) => !w.isMain && !w.prunable && w.branch && !linkedPaths.has(w.path)) ?? [];
+
+  const onSuccess = (data: Link[]) => {
+    setError(null);
+    qc.setQueryData(key, data);
+    void qc.invalidateQueries({ queryKey: ['work-items'] });
+    void qc.invalidateQueries({ queryKey: ['repositories'] });
+  };
+  const create = useMutation({
+    mutationFn: () => apiSend('POST', `/api/work-items/${item.id}/worktrees`, { repoPath }, LinkList),
+    onSuccess,
+    onError: (e) => setError(e.message),
+  });
+  const attach = useMutation({
+    mutationFn: () => apiSend('POST', `/api/work-items/${item.id}/links`, { repoPath, worktreePath: attachPath }, LinkList),
+    onSuccess: (d) => { onSuccess(d); setAttachPath(''); },
+    onError: (e) => setError(e.message),
+  });
+  const unlink = useMutation({
+    mutationFn: (id: number) => apiSend('DELETE', `/api/links/${id}`, undefined),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
+    onError: (e) => setError(e.message),
+  });
+
+  return (
+    <section aria-label="Worktrees" className="space-y-2">
+      <h2 className="text-sm font-semibold text-muted-foreground">Worktrees</h2>
+      {links.error && <p role="alert" className="text-sm text-destructive">{links.error.message}</p>}
+      {links.data && links.data.length === 0 && <p className="text-sm text-muted-foreground">No worktrees linked yet.</p>}
+      {links.data && links.data.length > 0 && (
+        <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+          {links.data.map((l) => <LinkRow key={l.id} link={l} onUnlink={() => unlink.mutate(l.id)} />)}
+        </ul>
+      )}
+
+      {!git.available ? (
+        <p role="status" className="rounded-[var(--radius)] border border-dashed border-border p-3 text-sm text-muted-foreground">
+          {git.reason} <RouterLink to="/setup" className="underline">See Setup</RouterLink>
+        </p>
+      ) : managed.length === 0 ? (
+        <p role="status" className="rounded-[var(--radius)] border border-dashed border-border p-3 text-sm text-muted-foreground">
+          Worktrees need a Managed Repository. <RouterLink to="/repositories" className="underline">Choose one on the Repositories page.</RouterLink>
+        </p>
+      ) : (
+        <div className="space-y-2 rounded-[var(--radius)] border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select aria-label="Repository" className="w-56" value={repoPath} onChange={(e) => { setRepoPath(e.target.value); setAttachPath(''); }}>
+              <option value="">Choose a Managed Repository…</option>
+              {managed.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+            </Select>
+            <Button variant={mode === 'create' ? 'default' : 'outline'} onClick={() => setMode('create')}>New worktree</Button>
+            <Button variant={mode === 'attach' ? 'default' : 'outline'} onClick={() => setMode('attach')}>Attach existing</Button>
+          </div>
+          {mode === 'create' ? (
+            <div className="space-y-1">
+              {selected && (
+                <p className="text-xs text-muted-foreground">
+                  Branch <code>{selected.managed!.branchPrefix}{item.key}-…</code> from <code>origin/{selected.managed!.baseBranch ?? 'default'}</code> after a fetch.
+                </p>
+              )}
+              <Button disabled={!repoPath || create.isPending} onClick={() => create.mutate()}>
+                {create.isPending ? 'Fetching and creating…' : 'Create worktree'}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Select aria-label="Existing worktree" className="w-80" value={attachPath} disabled={!repoPath} onChange={(e) => setAttachPath(e.target.value)}>
+                <option value="">{repoPath ? (attachable.length ? 'Choose a worktree…' : 'No unlinked worktrees') : 'Choose a Repository first'}</option>
+                {attachable.map((w) => <option key={w.path} value={w.path}>{w.branch} — {w.path}</option>)}
+              </Select>
+              <Button disabled={!attachPath || attach.isPending} onClick={() => attach.mutate()}>Attach</Button>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </section>
+  );
+}

@@ -293,3 +293,30 @@ export const InboxResponse = z.object({
 export type InboxResponse = z.infer<typeof InboxResponse>;
 
 export const LinkTicketBody = z.object({ workItemId: z.number().int() });
+
+// ---------- Links and worktrees (ticket 007) ----------
+
+export const LinkState = z.enum(['ok', 'dangling']);
+export const DanglingReason = z.enum(['repo_missing', 'repo_unreadable', 'worktree_missing', 'worktree_unregistered']);
+export type DanglingReason = z.infer<typeof DanglingReason>;
+
+export const Link = z.object({
+  id: z.number().int(),
+  workItemId: z.number().int(),
+  repoPath: z.string(),
+  repoName: z.string(),
+  branch: z.string(),
+  worktreePath: z.string().nullable(),
+  mrRef: z.string().nullable(),
+  /** Live check against git: 'dangling' when the repo or worktree no longer exists. */
+  state: LinkState,
+  reason: DanglingReason.nullable(),
+  /** Branch currently checked out in the worktree, read live; differs from `branch` if it was switched. */
+  liveBranch: z.string().nullable(),
+  managed: z.boolean(),
+});
+export type Link = z.infer<typeof Link>;
+export const LinkList = z.array(Link);
+
+export const CreateWorktreeBody = z.object({ repoPath: z.string().min(1) });
+export const AttachWorktreeBody = z.object({ repoPath: z.string().min(1), worktreePath: z.string().min(1) });

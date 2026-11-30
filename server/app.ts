@@ -17,6 +17,7 @@ import {
 import { ProjectsRootError, Scanner } from './scanner.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
+import { registerWorktreeRoutes } from './routes/worktrees.ts';
 import { checkSetup } from './setup.ts';
 import {
   createWorkItem, deleteWorkItem, DuplicateKeyError, getWorkItem, listWorkItems, updateWorkItem,
@@ -339,6 +340,8 @@ export async function buildApp(opts: AppOptions) {
     }
     return reply.code(204).send();
   });
+
+  registerWorktreeRoutes(app, ctx);
 
   app.delete('/api/work-items/:id', async (req, reply) => {
     if (!deleteWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);

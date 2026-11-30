@@ -1,5 +1,5 @@
 # 007 Create and attach worktrees
-Status: todo | Milestone: 1 | Blocked by: 004, 005
+Status: done | Milestone: 1 | Blocked by: 004, 005
 
 From a Work Item, pick a Managed Repo and create a worktree: `git fetch`, then `git worktree add ~/projects/.worktrees/<repo>/<key>-<slug> -b <prefix><key>-<slug> origin/<base>`. Attach an existing worktree manually. Persist the Link (repoPath, branch, worktreePath).
 

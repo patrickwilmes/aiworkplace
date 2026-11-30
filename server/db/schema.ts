@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, integer, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 // Placeholder table so the migration runner has something real to apply.
 // Domain tables arrive with their tickets (see docs/tickets).
@@ -56,3 +56,24 @@ export const checkoutDecisions = sqliteTable('checkout_decisions', {
   worktreeOf: text('worktree_of'),
   decidedAt: integer('decided_at').notNull(),
 });
+
+/**
+ * A Work Item's tuple (repo, branch, worktree). Only the identifiers are stored; everything
+ * else about the worktree is read live from git (ADR-0001).
+ */
+export const links = sqliteTable(
+  'links',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+    repoPath: text('repo_path').notNull(),
+    branch: text('branch').notNull(),
+    worktreePath: text('worktree_path'),
+    mrRef: text('mr_ref'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('links_work_item_repo_branch').on(t.workItemId, t.repoPath, t.branch),
+    uniqueIndex('links_worktree_path').on(t.worktreePath),
+  ],
+);
