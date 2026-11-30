@@ -5,11 +5,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody,
+  UpdateWorkItemBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, JIRA_TOKEN, type SecretStore } from './secrets.ts';
+import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import { checkSetup } from './setup.ts';
 import {
   createWorkItem, deleteWorkItem, DuplicateKeyError, getWorkItem, listWorkItems, updateWorkItem,
@@ -132,6 +133,61 @@ export async function buildApp(opts: AppOptions) {
     ctx.hub.publish({ type: 'work-items' });
     return item;
   });
+  // ---- Notes, to-dos, spec file (ticket 006) ----
+  const todoId = (req: { params: unknown }) => Number((req.params as { todoId: string }).todoId);
+  const badTodo = (reply: { code(n: number): { send(b: unknown): unknown } }, e: z.ZodError) =>
+    reply.code(400).send({ error: 'invalid_todo', message: z.prettifyError(e) });
+
+  app.get('/api/work-items/:id/todos', async (req, reply) =>
+    getWorkItem(ctx.db, idOf(req)) ? listTodos(ctx.db, idOf(req)) : reply.code(404).send(notFound),
+  );
+  app.post('/api/work-items/:id/todos', async (req, reply) => {
+    if (!getWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
+    const parsed = CreateTodoBody.safeParse(req.body);
+    if (!parsed.success) return badTodo(reply, parsed.error);
+    const todo = addTodo(ctx.db, idOf(req), parsed.data.text);
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(201).send(todo);
+  });
+  app.put('/api/work-items/:id/todos/order', async (req, reply) => {
+    const parsed = ReorderTodosBody.safeParse(req.body);
+    if (!parsed.success) return badTodo(reply, parsed.error);
+    const list = reorderTodos(ctx.db, idOf(req), parsed.data.ids);
+    if (!list) return reply.code(400).send({ error: 'invalid_order', message: 'ids must list every to-do exactly once' });
+    ctx.hub.publish({ type: 'work-items' });
+    return list;
+  });
+  app.patch('/api/todos/:todoId', async (req, reply) => {
+    const parsed = UpdateTodoBody.safeParse(req.body);
+    if (!parsed.success) return badTodo(reply, parsed.error);
+    const todo = updateTodo(ctx.db, todoId(req), parsed.data);
+    if (!todo) return reply.code(404).send({ error: 'not_found', message: 'To-do not found' });
+    ctx.hub.publish({ type: 'work-items' });
+    return todo;
+  });
+  app.delete('/api/todos/:todoId', async (req, reply) => {
+    if (!deleteTodo(ctx.db, todoId(req))) return reply.code(404).send({ error: 'not_found', message: 'To-do not found' });
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
+  });
+  app.post('/api/work-items/:id/open-spec', async (req, reply) => {
+    const item = getWorkItem(ctx.db, idOf(req));
+    if (!item) return reply.code(404).send(notFound);
+    const spec = item.specPath;
+    if (!spec) return reply.code(400).send({ error: 'no_spec', message: 'This Work Item has no spec path' });
+    // Absolute paths only: a relative value could be read as an option by `code`.
+    if (!spec.startsWith('/') || !fs.existsSync(spec)) {
+      return reply.code(400).send({ error: 'spec_missing', message: `Spec file not found: ${spec}` });
+    }
+    try {
+      const r = await ctx.runner.run('code', ['--', spec], { timeoutMs: 10_000 });
+      if (r.exitCode !== 0) return reply.code(502).send({ error: 'open_failed', message: r.stderr || 'code exited with an error' });
+    } catch {
+      return reply.code(503).send({ error: 'code_missing', message: '`code` is not installed; see Setup' });
+    }
+    return reply.code(204).send();
+  });
+
   app.delete('/api/work-items/:id', async (req, reply) => {
     if (!deleteWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
     ctx.hub.publish({ type: 'work-items' });

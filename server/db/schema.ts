@@ -20,3 +20,11 @@ export const workItems = sqliteTable('work_items', {
   updatedAt: integer('updated_at').notNull(),
   lastActivityAt: integer('last_activity_at').notNull(),
 });
+
+export const todos = sqliteTable('todos', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  done: integer('done', { mode: 'boolean' }).notNull().default(false),
+  order: integer('order').notNull(),
+});

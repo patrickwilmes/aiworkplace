@@ -6,6 +6,7 @@ import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { Notes, SpecPath, Todos } from '@/components/work-item-extras';
 
 function ago(ts: number) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60_000));
@@ -180,6 +181,9 @@ export function WorkItemDetailPage({ id }: { id: string }) {
           </Button>
         </div>
       </form>
+      <SpecPath item={data} />
+      <Todos workItemId={data.id} />
+      <Notes item={data} />
     </div>
   );
 }

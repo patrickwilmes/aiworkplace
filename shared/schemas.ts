@@ -128,6 +128,13 @@ export const UpdateWorkItemBody = z
     title: Title,
     status: WorkItemStatus,
     jiraKey: OptionalJiraKey,
+    notesMd: z.string().max(200_000),
+    specPath: z
+      .string()
+      .trim()
+      .max(1024)
+      .nullish()
+      .transform((v) => (v ? v : null)),
   })
   .partial();
 export type UpdateWorkItemBody = z.infer<typeof UpdateWorkItemBody>;
@@ -135,3 +142,21 @@ export type UpdateWorkItemBody = z.infer<typeof UpdateWorkItemBody>;
 export const WorkItemList = z.array(WorkItem);
 
 export const ApiError = z.object({ error: z.string(), message: z.string().optional() });
+
+// ---------- Notes and to-dos (ticket 006) ----------
+
+export const Todo = z.object({
+  id: z.number().int(),
+  workItemId: z.number().int(),
+  text: z.string(),
+  done: z.boolean(),
+  order: z.number().int(),
+});
+export type Todo = z.infer<typeof Todo>;
+export const TodoList = z.array(Todo);
+
+export const CreateTodoBody = z.object({ text: z.string().trim().min(1, 'To-do text is required').max(500) });
+export const UpdateTodoBody = z
+  .object({ text: z.string().trim().min(1, 'To-do text is required').max(500), done: z.boolean() })
+  .partial();
+export const ReorderTodosBody = z.object({ ids: z.array(z.number().int()) });
