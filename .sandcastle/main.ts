@@ -74,8 +74,12 @@ function openAndMergePullRequest(branch: string, commitCount: number): void {
   ]);
   console.log(`Opened ${prUrl}`);
 
-  host("gh", ["pr", "merge", prUrl, "--merge", "--delete-branch"]);
+  // No --delete-branch: gh would also try to delete the local branch, which is
+  // still checked out in the sandbox worktree and makes git refuse. Delete only
+  // the remote branch; the local one goes away with the sandbox.
+  host("gh", ["pr", "merge", prUrl, "--merge"]);
   console.log(`Merged ${prUrl}`);
+  host("git", ["push", "origin", "--delete", branch]);
 
   host("git", ["pull", "--ff-only", "origin", BASE_BRANCH]);
 }
