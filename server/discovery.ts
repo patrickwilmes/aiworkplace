@@ -33,11 +33,13 @@ export interface DiscoveryResult {
   error: string | null;
 }
 
+const mrKey = (repoPath: string, forge: string, number: number) => `${repoPath}\n${forge}\n${number}`;
+
 const attachedKeys = (ctx: AppContext): Set<string> => {
   const keys = new Set<string>();
   for (const l of ctx.db.db.select({ repoPath: links.repoPath, mrRef: links.mrRef }).from(links).all()) {
     const ref = parseMrRef(l.mrRef);
-    if (ref) keys.add(`${l.repoPath}\n${ref.forge}\n${ref.number}`);
+    if (ref) keys.add(mrKey(l.repoPath, ref.forge, ref.number));
   }
   return keys;
 };
@@ -95,11 +97,11 @@ export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): 
       const listing = await adapter.listOpenMergeRequests(repoPath, since);
       for (const mr of listing.mergeRequests) {
         if (Date.parse(mr.updatedAt) < Date.parse(since)) continue;
-        if (attached.has(`${repoPath}\n${forge}\n${mr.number}`)) continue;
+        if (attached.has(mrKey(repoPath, forge, mr.number))) continue;
         const kind = classify(mr, listing, gitEmail);
         if (!kind) continue;
         if (kind === 'authored' && attachAuthored(ctx, repoPath, forge, mr, now)) {
-          attached.add(`${repoPath}\n${forge}\n${mr.number}`);
+          attached.add(mrKey(repoPath, forge, mr.number));
           continue;
         }
         found.push(InboxMergeRequest.parse({
