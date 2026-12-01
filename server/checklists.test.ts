@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { HOST, testApp } from './testutil.ts';
+
+let close: (() => Promise<unknown>) | undefined;
+afterEach(async () => close?.());
+const boot = async () => {
+  const t = await testApp();
+  close = () => t.app.close();
+  return t.app;
+};
+type App = Awaited<ReturnType<typeof boot>>;
+
+const setList = (app: App, status: string, items: { id?: string; text: string }[]) =>
+  app.inject({ method: 'PUT', url: `/api/settings/checklists/${encodeURIComponent(status)}`, headers: HOST, payload: { items } });
+const create = async (app: App, status = 'Inbox') =>
+  (await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key: `K-${Math.random()}`, title: 't', status } })).json();
+const sections = async (app: App, id: number) =>
+  (await app.inject({ method: 'GET', url: `/api/work-items/${id}/checklists`, headers: HOST })).json() as
+    { status: string; state: string; items: { id: string; text: string; ticked: boolean }[] }[];
+const tick = (app: App, id: number, itemId: string, ticked = true) =>
+  app.inject({ method: 'PUT', url: `/api/work-items/${id}/checklist-items/${itemId}`, headers: HOST, payload: { ticked } });
+const items = (s: Awaited<ReturnType<typeof sections>>, status: string) => s.find((x) => x.status === status)!.items;
+
+describe('status checklist templates', () => {
+  it('start empty and appear in settings once set', async () => {
+    const app = await boot();
+    const before = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    expect(before.checklists).toEqual({});
+    const res = await setList(app, 'Ready', [{ text: '  Self-review  ' }, { text: 'Smoke test' }]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().checklists.Ready.map((i: { text: string }) => i.text)).toEqual(['Self-review', 'Smoke test']);
+  });
+
+  it('rejects empty and overlong text, Archived and unknown Statuses', async () => {
+    const app = await boot();
+    expect((await setList(app, 'Ready', [{ text: '   ' }])).statusCode).toBe(400);
+    expect((await setList(app, 'Ready', [{ text: 'x'.repeat(201) }])).statusCode).toBe(400);
+    expect((await setList(app, 'Archived', [{ text: 'a' }])).statusCode).toBe(404);
+    expect((await setList(app, 'Nope', [{ text: 'a' }])).statusCode).toBe(404);
+  });
+
+  it('is kept while Awaiting Deploy is off and not shown on Work Items', async () => {
+    const app = await boot();
+    await setList(app, 'Awaiting Deploy', [{ text: 'Deployed' }]);
+    const settings = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    expect(settings.checklists['Awaiting Deploy']).toHaveLength(1);
+    const wi = await create(app);
+    expect((await sections(app, wi.id)).map((s) => s.status)).not.toContain('Awaiting Deploy');
+    await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...settings, awaitingDeployEnabled: true } });
+    expect(items(await sections(app, wi.id), 'Awaiting Deploy').map((i) => i.text)).toEqual(['Deployed']);
+  });
+
+  it('keeps checklists when general settings are saved', async () => {
+    const app = await boot();
+    await setList(app, 'Ready', [{ text: 'a' }]);
+    const settings = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    const rest = { ...settings, checklists: undefined };
+    await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: rest });
+    const after = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    expect(after.checklists.Ready).toHaveLength(1);
+  });
+});
+
+describe('ticking', () => {
+  it('shows current, past (tickable) and future (locked) sections; ticks toggle', async () => {
+    const app = await boot();
+    await setList(app, 'Inbox', [{ text: 'past item' }]);
+    await setList(app, 'Specifying', [{ text: 'current item' }]);
+    await setList(app, 'Ready', [{ text: 'future item' }]);
+    const wi = await create(app, 'Specifying');
+    const s = await sections(app, wi.id);
+    expect(s.map((x) => x.state).slice(0, 3)).toEqual(['past', 'current', 'future']);
+    expect(s.map((x) => x.status)).not.toContain('Archived');
+
+    const [past, cur, fut] = ['Inbox', 'Specifying', 'Ready'].map((st) => items(s, st)[0]!);
+    expect((await tick(app, wi.id, past!.id)).statusCode).toBe(200); // late ticking
+    expect((await tick(app, wi.id, cur!.id)).statusCode).toBe(200);
+    const res = await tick(app, wi.id, fut!.id);
+    expect(res.statusCode).toBe(409);
+    const after = await sections(app, wi.id);
+    expect(items(after, 'Inbox')[0]!.ticked).toBe(true);
+    expect(items(after, 'Specifying')[0]!.ticked).toBe(true);
+    expect(items(after, 'Ready')[0]!.ticked).toBe(false);
+    await tick(app, wi.id, cur!.id, false);
+    expect(items(await sections(app, wi.id), 'Specifying')[0]!.ticked).toBe(false);
+  });
+
+  it('returns 404 for unknown items and Work Items', async () => {
+    const app = await boot();
+    const wi = await create(app);
+    expect((await tick(app, wi.id, 'nope')).statusCode).toBe(404);
+    expect((await tick(app, 9999, 'nope')).statusCode).toBe(404);
+  });
+
+  it('applies template edits live and keeps ticks across rename and reorder', async () => {
+    const app = await boot();
+    const settings = (await setList(app, 'Inbox', [{ text: 'one' }, { text: 'two' }])).json();
+    const [one, two] = settings.checklists.Inbox as { id: string; text: string }[];
+    const a = await create(app);
+    const b = await create(app);
+    await tick(app, a.id, one!.id);
+    await tick(app, a.id, two!.id);
+
+    await setList(app, 'Inbox', [{ id: two!.id, text: 'two renamed' }, { id: one!.id, text: 'one' }, { text: 'three' }]);
+    const sa = items(await sections(app, a.id), 'Inbox');
+    expect(sa.map((i) => [i.text, i.ticked])).toEqual([['two renamed', true], ['one', true], ['three', false]]);
+    expect(items(await sections(app, b.id), 'Inbox').map((i) => i.text)).toEqual(['two renamed', 'one', 'three']);
+
+    await setList(app, 'Inbox', [{ id: one!.id, text: 'one' }]);
+    expect(items(await sections(app, a.id), 'Inbox').map((i) => i.text)).toEqual(['one']);
+    expect((await tick(app, a.id, two!.id)).statusCode).toBe(404);
+  });
+
+  it('starts all unticked for existing Work Items and leaves to-dos alone', async () => {
+    const app = await boot();
+    const wi = await create(app, 'Done');
+    await app.inject({ method: 'POST', url: `/api/work-items/${wi.id}/todos`, headers: HOST, payload: { text: 'a todo' } });
+    await setList(app, 'Inbox', [{ text: 'x' }]);
+    expect(items(await sections(app, wi.id), 'Inbox')[0]!.ticked).toBe(false);
+    const todos = (await app.inject({ method: 'GET', url: `/api/work-items/${wi.id}/todos`, headers: HOST })).json();
+    expect(todos).toHaveLength(1);
+  });
+});

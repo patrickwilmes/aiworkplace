@@ -37,6 +37,8 @@ export const Settings = z.object({
   pollIntervalMinutes: z.number().int().min(1).max(120),
   /** Switches the optional Awaiting Deploy Status (after Testing) on or off. */
   awaitingDeployEnabled: z.boolean(),
+  /** Status Checklist templates per Status (never Archived). Edited only via the checklist endpoint. */
+  checklists: z.record(z.string(), z.array(z.object({ id: z.string().min(1), text: z.string().min(1) }))).default({}),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -708,3 +710,25 @@ export const CreateReferenceBody = z.object({
       'URL must be a valid http or https address',
     ),
 });
+
+// ---------- Status Checklists ----------
+
+export const CHECKLIST_ITEM_MAX = 200;
+export const ChecklistTemplateBody = z.object({
+  items: z.array(z.object({
+    /** Present for an existing item (keeps its ticks across rename and reorder); absent for a new one. */
+    id: z.string().min(1).optional(),
+    text: z.string().trim().min(1, 'Item text is required').max(CHECKLIST_ITEM_MAX, `Item text must be at most ${CHECKLIST_ITEM_MAX} characters`),
+  })).max(100),
+});
+export type ChecklistTemplateBody = z.infer<typeof ChecklistTemplateBody>;
+export const TickBody = z.object({ ticked: z.boolean() });
+
+export const ChecklistSection = z.object({
+  status: WorkItemStatus,
+  /** past and current Statuses are tickable; future ones are locked. */
+  state: z.enum(['past', 'current', 'future']),
+  items: z.array(z.object({ id: z.string(), text: z.string(), ticked: z.boolean() })),
+});
+export type ChecklistSection = z.infer<typeof ChecklistSection>;
+export const ChecklistSectionList = z.array(ChecklistSection);

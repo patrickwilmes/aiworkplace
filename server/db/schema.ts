@@ -98,3 +98,14 @@ export const references = sqliteTable(
   },
   (t) => [uniqueIndex('references_work_item_url').on(t.workItemId, t.url)],
 );
+
+/** One ticked Checklist Item on a Work Item. Which items exist comes from the live templates in Settings. */
+export const checklistTicks = sqliteTable(
+  'checklist_ticks',
+  {
+    workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+    itemId: text('item_id').notNull(),
+    tickedAt: integer('ticked_at').notNull(),
+  },
+  (t) => [uniqueIndex('checklist_ticks_pk').on(t.workItemId, t.itemId)],
+);

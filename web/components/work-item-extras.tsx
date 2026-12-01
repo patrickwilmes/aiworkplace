@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Reference, ReferenceList, Todo, TodoList, WorkItem } from '@shared/schemas';
+import { ChecklistSectionList, Reference, ReferenceList, Todo, TodoList, WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Button } from '@/components/ui/button';
@@ -184,6 +184,50 @@ export function SpecPath({ item }: { item: WorkItem }) {
       </form>
       {!vscode.available && <p className="text-xs text-muted-foreground">{vscode.reason}</p>}
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+    </section>
+  );
+}
+
+/** The Status Checklists of a Work Item: current and past tickable, future locked. */
+export function StatusChecklists({ workItemId }: { workItemId: number }) {
+  const qc = useQueryClient();
+  const key = ['work-items', String(workItemId), 'checklists'];
+  const { data = [], error } = useQuery({ queryKey: key, queryFn: () => apiGet(`/api/work-items/${workItemId}/checklists`, ChecklistSectionList) });
+  const [err, setErr] = useState<string | null>(null);
+  const tick = useMutation({
+    mutationFn: (v: { id: string; ticked: boolean }) => apiSend('PUT', `/api/work-items/${workItemId}/checklist-items/${v.id}`, { ticked: v.ticked }),
+    onSuccess: () => { setErr(null); void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
+    onError: (e) => setErr(e.message),
+  });
+  const sections = data.filter((s) => s.items.length > 0);
+  if (!error && sections.length === 0) return null;
+  return (
+    <section aria-label="Status checklists" className="space-y-3">
+      <h2 className="text-sm font-semibold text-muted-foreground">Status checklists</h2>
+      {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+      {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+      {sections.map((s) => (
+        <div key={s.status} aria-label={`Checklist: ${s.status}`} className={s.state === 'future' ? 'opacity-60' : undefined}>
+          <h3 className="mb-1 text-xs font-medium">
+            {s.status} {s.state === 'current' && '(current)'}{s.state === 'future' && '(locked until reached)'}
+            {' '}<span className="text-muted-foreground">{s.items.filter((i) => i.ticked).length}/{s.items.length}</span>
+          </h3>
+          <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+            {s.items.map((i) => (
+              <li key={i.id} className="flex items-center gap-2 px-3 py-1.5">
+                <input
+                  type="checkbox"
+                  aria-label={`${s.status}: ${i.text}`}
+                  checked={i.ticked}
+                  disabled={s.state === 'future'}
+                  onChange={(e) => tick.mutate({ id: i.id, ticked: e.target.checked })}
+                />
+                <span className={i.ticked ? 'flex-1 text-muted-foreground line-through' : 'flex-1'}>{i.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </section>
   );
 }

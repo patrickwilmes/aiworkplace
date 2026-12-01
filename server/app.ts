@@ -6,11 +6,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
+  UpdateWorkItemBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
+import { applyTemplate, checklistSections, pruneTicks, setTick } from './checklists.ts';
 import { addReference, deleteReference, listReferences } from './references.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
@@ -158,8 +159,23 @@ export async function buildApp(opts: AppOptions) {
         });
       }
     }
-    ctx.config.save(parsed.data);
+    ctx.config.save({ ...parsed.data, checklists: ctx.config.load().checklists });
     ctx.hub.publish({ type: 'settings' });
+    return settingsResponse();
+  });
+  app.put('/api/settings/checklists/:status', async (req, reply) => {
+    const status = (req.params as { status: string }).status;
+    if (!WORK_ITEM_STATUSES.some((s) => s === status) || status === 'Archived') {
+      return reply.code(404).send({ error: 'unknown_status', message: 'No checklist for this Status' });
+    }
+    const parsed = ChecklistTemplateBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_checklist', message: z.prettifyError(parsed.error) });
+    const current = ctx.config.load();
+    const checklists = applyTemplate(current.checklists, status, parsed.data);
+    ctx.config.save({ ...current, checklists });
+    pruneTicks(ctx.db, checklists);
+    ctx.hub.publish({ type: 'settings' });
+    ctx.hub.publish({ type: 'work-items' });
     return settingsResponse();
   });
   app.put('/api/settings/jira-token', async (req, reply) => {
@@ -360,6 +376,22 @@ export async function buildApp(opts: AppOptions) {
     if (!item) return reply.code(404).send(notFound);
     ctx.hub.publish({ type: 'work-items' });
     return item;
+  });
+  app.get('/api/work-items/:id/checklists', async (req, reply) => {
+    const item = getWorkItem(ctx.db, idOf(req));
+    return item ? checklistSections(ctx.db, item.id, item.status, ctx.config.load()) : reply.code(404).send(notFound);
+  });
+  app.put('/api/work-items/:id/checklist-items/:itemId', async (req, reply) => {
+    const item = getWorkItem(ctx.db, idOf(req));
+    if (!item) return reply.code(404).send(notFound);
+    const parsed = TickBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_tick', message: z.prettifyError(parsed.error) });
+    const itemId = (req.params as { itemId: string }).itemId;
+    const result = setTick(ctx.db, item.id, item.status, ctx.config.load(), itemId, parsed.data.ticked);
+    if (result === 'not_found') return reply.code(404).send({ error: 'not_found', message: 'Checklist Item not found' });
+    if (result === 'locked') return reply.code(409).send({ error: 'checklist_locked', message: 'This Status has not been reached yet' });
+    ctx.hub.publish({ type: 'work-items' });
+    return checklistSections(ctx.db, item.id, item.status, ctx.config.load());
   });
   // ---- Notes, to-dos, spec file (ticket 006) ----
   const todoId = (req: { params: unknown }) => Number((req.params as { todoId: string }).todoId);
