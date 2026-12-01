@@ -2,9 +2,8 @@ import type { Runner } from './exec.ts';
 import { ExecError } from './exec.ts';
 import type { MergeRequestInfo, PipelineInfo } from '../shared/schemas.ts';
 import {
-  parseGithubOpenMrs, parseGithubViewer, parseGitlabOpenMr, parseGitlabViewer,
-  countGithubUnresolved, countGitlabUnresolved, latestGitlabPipelineId, logTail, ParseError, parseGithubPr, parseGithubRuns,
-  parseGitlabMr, parseGitlabPipeline, parseJson,
+  countGithubUnresolved, countGitlabUnresolved, latestGitlabPipelineId, logTail, ParseError, parseGithubOpenMrs, parseGithubPr,
+  parseGithubRuns, parseGithubViewer, parseGitlabMr, parseGitlabOpenMr, parseGitlabPipeline, parseGitlabViewer, parseJson,
 } from './forgeRead.ts';
 
 export interface AuthStatus {

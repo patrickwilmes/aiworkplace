@@ -290,7 +290,8 @@ export async function buildApp(opts: AppOptions) {
     tickets: listInbox(ctx.db),
     mergeRequests: ctx.discovered?.mergeRequests ?? [],
     mergeRequestsError: ctx.discovered?.error ?? null,
-    lastSync: ctx.jiraLastSync });
+    lastSync: ctx.jiraLastSync,
+  });
   const keyOf = (req: { params: unknown }) => (req.params as { key: string }).key;
   const ticketNotFound = { error: 'not_found', message: 'Ticket not found in the Inbox cache' };
 

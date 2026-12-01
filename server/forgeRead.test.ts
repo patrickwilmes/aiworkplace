@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { createGhAdapter, createGlabAdapter } from './forge.ts';
 import {
   countGithubUnresolved, countGitlabUnresolved, githubStatus, gitlabStatus, isSupportedVersion, latestGitlabPipelineId,
-  logTail, ParseError, parseGithubOpenMrs, parseGithubPr, parseGithubViewer, parseGitlabOpenMr, parseGitlabViewer, parseGithubRuns, parseGitlabMr, parseGitlabPipeline, parseJson, worstStatus,
+  logTail, ParseError, parseGithubOpenMrs, parseGithubPr, parseGithubRuns, parseGithubViewer, parseGitlabMr, parseGitlabOpenMr,
+  parseGitlabPipeline, parseGitlabViewer, parseJson, worstStatus,
 } from './forgeRead.ts';
 import { fakeRunner } from './testutil.ts';
 import type { ExecResult, Runner } from './exec.ts';
