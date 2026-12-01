@@ -420,7 +420,22 @@ export const Link = z.object({
 export type Link = z.infer<typeof Link>;
 export const LinkList = z.array(Link);
 
-export const CreateWorktreeBody = z.object({ repoPath: z.string().min(1), branch: z.string().trim().min(1).max(250).optional() });
+export const CreateWorktreeBody = z.object({
+  repoPath: z.string().min(1),
+  branch: z.string().trim().min(1).max(250).optional(),
+  existingBranch: z.string().trim().min(1).max(250).optional(),
+}).refine((b) => !(b.branch && b.existingBranch), { message: 'Choose either a new branch name or an existing branch, not both.' });
+
+export const BranchEntry = z.object({
+  name: z.string(),
+  local: z.boolean(),
+  remote: z.boolean(),
+  disabled: z.boolean(),
+  /** Why the branch cannot be picked; null when selectable. */
+  reason: z.string().nullable(),
+});
+export type BranchEntry = z.infer<typeof BranchEntry>;
+export const BranchList = z.array(BranchEntry);
 export const AttachWorktreeBody = z.object({ repoPath: z.string().min(1), worktreePath: z.string().min(1) });
 
 export const LAUNCH_TARGETS = ['vscode', 'terminal', 'claude'] as const;
