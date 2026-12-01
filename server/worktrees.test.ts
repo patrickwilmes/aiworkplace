@@ -87,6 +87,51 @@ describe('create worktree', () => {
     await app.close();
   });
 
+  it('creates the edited branch in the usual folder from origin/<base> and links it', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    const wi = await item('K-10', 'Custom Name');
+    const res = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, branch: 'bugfix/my-own-name' });
+    expect(res.statusCode).toBe(201);
+    const wtPath = path.join(f.projects, '.worktrees', 'app', 'K-10-custom-name');
+    expect(res.json()[0]).toMatchObject({ branch: 'bugfix/my-own-name', worktreePath: wtPath, state: 'ok', liveBranch: 'bugfix/my-own-name' });
+    expect(await git(wtPath, 'rev-parse', 'HEAD')).toBe(await git(f.seed, 'rev-parse', 'HEAD'));
+    expect(await git(wtPath, 'config', '--get', 'branch.bugfix/my-own-name.merge').catch(() => '')).toBe('');
+    await app.close();
+  });
+
+  it('rejects an invalid custom branch name and creates nothing', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    const wi = await item('K-11', 'bad name');
+    const res = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, branch: 'no..good' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('invalid_branch');
+    expect(fs.existsSync(path.join(f.projects, '.worktrees'))).toBe(false);
+    await app.close();
+  });
+
+  it('reports collisions on a custom branch name and overwrites nothing', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    await git(f.repo, 'branch', 'taken');
+    const wi = await item('K-12', 'collide custom');
+    const exists = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, branch: 'taken' });
+    expect(exists.statusCode).toBe(409);
+    expect(exists.json().error).toBe('branch_exists');
+
+    const target = path.join(f.projects, '.worktrees', 'app', 'K-12-collide-custom');
+    fs.mkdirSync(target, { recursive: true });
+    const path_ = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, branch: 'fresh' });
+    expect(path_.json().error).toBe('path_exists');
+    expect(await git(f.repo, 'branch', '--list', 'fresh')).toBe('');
+    expect((await call('GET', `/api/work-items/${wi.id}/links`)).json()).toHaveLength(0);
+    await app.close();
+  });
+
   it('refuses a Repository that is not Managed, and creates nothing', async () => {
     const f = await fixture();
     const { app, call, item } = await boot(f.projects);

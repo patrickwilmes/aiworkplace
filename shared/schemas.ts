@@ -420,7 +420,7 @@ export const Link = z.object({
 export type Link = z.infer<typeof Link>;
 export const LinkList = z.array(Link);
 
-export const CreateWorktreeBody = z.object({ repoPath: z.string().min(1) });
+export const CreateWorktreeBody = z.object({ repoPath: z.string().min(1), branch: z.string().trim().min(1).max(250).optional() });
 export const AttachWorktreeBody = z.object({ repoPath: z.string().min(1), worktreePath: z.string().min(1) });
 
 export const LAUNCH_TARGETS = ['vscode', 'terminal', 'claude'] as const;

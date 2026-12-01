@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from '@tanstack/react-router';
 import { LinkList, MergeRequestView, ScanResult, SettingsResponse, type WorktreeStatus, type DanglingReason, type LaunchTarget, type Link, type WorkItem } from '@shared/schemas';
+import { worktreeName } from '@shared/naming';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
 import { PipelineDetail, StatusBadge } from '@/components/pipeline-view';
 
 function StatusBadges({ status }: { status: WorktreeStatus | null }) {
@@ -136,8 +137,12 @@ export function Links({ item }: { item: WorkItem }) {
   const [repoPath, setRepoPath] = useState('');
   const [attachPath, setAttachPath] = useState('');
   const [mode, setMode] = useState<'create' | 'attach'>('create');
+  const [branchEdit, setBranchEdit] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const selected = managed.find((r) => r.path === repoPath);
+  const folderName = worktreeName(item.key, item.title);
+  const defaultBranch = selected ? `${selected.managed!.branchPrefix}${folderName}` : '';
+  const branchName = branchEdit ?? defaultBranch;
   const linkedPaths = new Set(links.data?.map((l) => l.worktreePath));
   const attachable = selected?.worktrees.filter((w) => !w.isMain && !w.prunable && w.branch && !linkedPaths.has(w.path)) ?? [];
 
@@ -148,7 +153,7 @@ export function Links({ item }: { item: WorkItem }) {
     void qc.invalidateQueries({ queryKey: ['repositories'] });
   };
   const create = useMutation({
-    mutationFn: () => apiSend('POST', `/api/work-items/${item.id}/worktrees`, { repoPath }, LinkList),
+    mutationFn: () => apiSend('POST', `/api/work-items/${item.id}/worktrees`, { repoPath, branch: branchName }, LinkList),
     onSuccess,
     onError: (e) => setError(e.message),
   });
@@ -199,7 +204,7 @@ export function Links({ item }: { item: WorkItem }) {
       ) : (
         <div className="space-y-2 rounded-[var(--radius)] border border-border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Select aria-label="Repository" className="w-56" value={repoPath} onChange={(e) => { setRepoPath(e.target.value); setAttachPath(''); }}>
+            <Select aria-label="Repository" className="w-56" value={repoPath} onChange={(e) => { setRepoPath(e.target.value); setAttachPath(''); setBranchEdit(null); }}>
               <option value="">Choose a Managed Repository…</option>
               {managed.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
             </Select>
@@ -209,11 +214,17 @@ export function Links({ item }: { item: WorkItem }) {
           {mode === 'create' ? (
             <div className="space-y-1">
               {selected && (
-                <p className="text-xs text-muted-foreground">
-                  Branch <code>{selected.managed!.branchPrefix}{item.key}-…</code> from <code>origin/{selected.managed!.baseBranch ?? 'default'}</code> after a fetch.
-                </p>
+                <>
+                  <label className="block text-xs text-muted-foreground">
+                    Branch name
+                    <Input aria-label="Branch name" className="mt-1 w-96" value={branchName} onChange={(e) => setBranchEdit(e.target.value)} />
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    Created from <code>origin/{selected.managed!.baseBranch ?? 'default'}</code> after a fetch, in the folder <code>{folderName}</code>.
+                  </p>
+                </>
               )}
-              <Button disabled={!repoPath || create.isPending} onClick={() => create.mutate()}>
+              <Button disabled={!repoPath || !branchName.trim() || create.isPending} onClick={() => create.mutate()}>
                 {create.isPending ? 'Fetching and creating…' : 'Create worktree'}
               </Button>
             </div>

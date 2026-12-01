@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
+import { worktreeName } from '../shared/naming.ts';
 import { MergeRequestRef, type DanglingReason, type Link, type ManagedConfig, type WorkItem } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
 import { links, workItems } from './db/schema.ts';
@@ -8,6 +9,8 @@ import type { Runner } from './exec.ts';
 import { parseWorktreeList } from './gitParse.ts';
 import { managedMap } from './repos.ts';
 import type { BaseRefResolver, StatusCache } from './worktreeStatus.ts';
+
+export { slugify, worktreeName } from '../shared/naming.ts';
 
 /** A failure with an HTTP status and a stable code, safe to show to the user. */
 export class WorktreeError extends Error {
@@ -18,25 +21,6 @@ export class WorktreeError extends Error {
 
 const GIT_TIMEOUT = 30_000;
 const FETCH_TIMEOUT = 120_000;
-
-export function slugify(s: string, max = 40): string {
-  return s
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, max)
-    .replace(/-+$/, '');
-}
-
-/** Key as it appears in names: keeps letters, digits, `_` and `-`; everything else becomes `-`. */
-const keyPart = (key: string) => key.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-
-export function worktreeName(key: string, title: string): string {
-  const slug = slugify(title);
-  return slug ? `${keyPart(key)}-${slug}` : keyPart(key);
-}
 
 /** Resolves symlinks where the path exists so macOS /var vs /private/var compare equal. */
 export function normalizePath(p: string): string {
@@ -85,18 +69,18 @@ export interface CreatedLink {
  * Every collision is checked before anything is created and nothing is ever overwritten.
  */
 export async function createWorktree(
-  d: Db, runner: Runner, item: WorkItem, repoPath: string, projectsRoot: string,
+  d: Db, runner: Runner, item: WorkItem, repoPath: string, projectsRoot: string, customBranch?: string,
 ): Promise<CreatedLink> {
   const managed = requireManaged(d, repoPath);
   const name = worktreeName(item.key, item.title);
   if (!name) throw new WorktreeError('invalid_name', 'Could not derive a worktree name from this Work Item key.');
-  const branch = `${managed.branchPrefix}${name}`;
+  const branch = customBranch ?? `${managed.branchPrefix}${name}`;
   const storage = path.join(normalizePath(projectsRoot), '.worktrees', path.basename(repoPath));
   const wtPath = path.join(storage, name);
   if (path.dirname(wtPath) !== storage) throw new WorktreeError('invalid_name', 'Derived worktree path escapes the storage folder.');
 
   const fmt = await git(runner, repoPath, ['check-ref-format', '--branch', branch]);
-  if (fmt.exitCode !== 0) throw new WorktreeError('invalid_branch', `"${branch}" is not a valid branch name. Check the branch prefix and the Work Item key.`);
+  if (fmt.exitCode !== 0) throw new WorktreeError('invalid_branch', `"${branch}" is not a valid branch name. Nothing was created.`);
 
   if (fs.existsSync(wtPath)) throw new WorktreeError('path_exists', `A file or folder already exists at ${wtPath}. Nothing was changed.`, 409);
   const exists = await git(runner, repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
