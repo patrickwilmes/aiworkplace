@@ -368,7 +368,7 @@ export const InboxMergeRequestRef = z.object({
 });
 export type InboxMergeRequestRef = z.infer<typeof InboxMergeRequestRef>;
 
-export const CreateFromMergeRequestBody = InboxMergeRequestRef.extend({ acknowledgedSkips: AcknowledgedSkips });
+export const CreateFromMergeRequestBody = InboxMergeRequestRef.extend({ status: WorkItemStatus.default('In review') });
 
 export const LinkTicketBody = z.object({ workItemId: z.number().int() });
 

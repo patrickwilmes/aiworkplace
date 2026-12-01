@@ -194,6 +194,36 @@ describe('Inbox Merge Request discovery', () => {
       expect(b.json()).toMatchObject({ status: 'In review', jiraKey: null });
     });
 
+    it('creates at the chosen Status, bypassing open Checklist Items and recording no skips', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      for (const status of ['Specifying', 'In progress', 'In review']) {
+        const put = await t.app.inject({
+          method: 'PUT', url: `/api/settings/checklists/${encodeURIComponent(status)}`, headers: HOST, payload: { items: [{ text: 'Open item' }] },
+        });
+        expect(put.statusCode).toBe(200);
+      }
+      forge.open.mergeRequests = [mr(21, { authorLogin: 'me' })];
+      await refresh();
+      const res = await post(t, '/api/inbox/merge-requests/create-work-item', { ...ref(repo, 21), status: 'Done' });
+      expect(res.statusCode).toBe(201);
+      expect(res.json().status).toBe('Done');
+      const sections = (await t.app.inject({ method: 'GET', url: `/api/work-items/${res.json().id}/checklists`, headers: HOST })).json() as { skipped: boolean }[];
+      expect(sections.some((s) => s.skipped)).toBe(false);
+    });
+
+    it('rejects Inbox, Archived, and Awaiting Deploy while it is off', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      forge.open.mergeRequests = [mr(22, { authorLogin: 'me' })];
+      await refresh();
+      for (const status of ['Inbox', 'Archived', 'Awaiting Deploy', 'Bogus']) {
+        expect((await post(t, '/api/inbox/merge-requests/create-work-item', { ...ref(repo, 22), status })).statusCode).toBe(400);
+      }
+      const cur = (await t.app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+      await t.app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...cur, jiraTokenSet: undefined, feedbackTokenSet: undefined, awaitingDeployEnabled: true } });
+      const ok = await post(t, '/api/inbox/merge-requests/create-work-item', { ...ref(repo, 22), status: 'Awaiting Deploy' });
+      expect(ok.statusCode).toBe(201);
+    });
+
     it('404s for an MR that is not in the Inbox', async () => {
       const { t, repo } = await boot();
       expect((await post(t, '/api/inbox/merge-requests/create-work-item', ref(repo, 99))).statusCode).toBe(404);

@@ -402,6 +402,9 @@ test('discovers a Merge Request in the Inbox, adopts it as a Work Item, and open
   const row = list.getByRole('listitem').filter({ hasText: 'Adopt me' });
   await expect(row.getByText('Authored')).toBeVisible();
   await row.getByRole('button', { name: 'Create Work Item' }).click();
+  const modal = page.getByRole('dialog', { name: 'Create Work Item' });
+  await expect(modal.getByLabel('Status')).toHaveValue('In review');
+  await modal.getByRole('button', { name: 'Create', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: /Adopt me/ })).toBeVisible();
   await expect(page.getByLabel('Status', { exact: true })).toHaveValue('In review');

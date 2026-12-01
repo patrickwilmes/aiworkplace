@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { InboxMergeRequest, InboxResponse, InboxTicket, WorkItem, WorkItemList } from '@shared/schemas';
+import { InboxMergeRequest, InboxResponse, InboxTicket, WorkItem, WorkItemList, type WorkItemStatus } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/field';
+import { CreateFromMergeRequestDialog } from '@/components/create-from-mr-dialog';
 
 function TicketRow({ ticket, workItems, onError }: { ticket: InboxTicket; workItems: WorkItem[]; onError: (m: string | null) => void }) {
   const qc = useQueryClient();
@@ -62,15 +63,16 @@ function MergeRequestRow({ mr, onError }: { mr: InboxMergeRequest; onError: (m: 
   const qc = useQueryClient();
   const navigate = useNavigate();
   const ref = { repoPath: mr.repoPath, forge: mr.forge, number: mr.number };
+  const [choosing, setChoosing] = useState(false);
   const done = () => {
     onError(null);
     void qc.invalidateQueries({ queryKey: ['inbox'] });
     void qc.invalidateQueries({ queryKey: ['work-items'] });
   };
   const create = useMutation({
-    mutationFn: () => apiSend('POST', '/api/inbox/merge-requests/create-work-item', ref, WorkItem),
-    onSuccess: (item) => { done(); void navigate({ to: '/work-items/$id', params: { id: String(item.id) } }); },
-    onError: (e) => onError(e.message),
+    mutationFn: (status: WorkItemStatus) => apiSend('POST', '/api/inbox/merge-requests/create-work-item', { ...ref, status }, WorkItem),
+    onSuccess: (item) => { setChoosing(false); done(); void navigate({ to: '/work-items/$id', params: { id: String(item.id) } }); },
+    onError: (e) => { setChoosing(false); onError(e.message); },
   });
   const dismiss = useMutation({
     mutationFn: () => apiSend('POST', '/api/inbox/merge-requests/dismiss', ref, InboxResponse),
@@ -88,9 +90,12 @@ function MergeRequestRow({ mr, onError }: { mr: InboxMergeRequest; onError: (m: 
           : <Badge variant="default" title={mr.sourceBranch}>Review Request from {mr.author} (not your work)</Badge>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => create.mutate()} disabled={create.isPending}>Create Work Item</Button>
+        <Button onClick={() => setChoosing(true)} disabled={create.isPending}>Create Work Item</Button>
         <Button variant="ghost" onClick={() => dismiss.mutate()} disabled={dismiss.isPending}>Dismiss</Button>
       </div>
+      {choosing && (
+        <CreateFromMergeRequestDialog title={mr.title} pending={create.isPending} onCreate={(s) => create.mutate(s)} onCancel={() => setChoosing(false)} />
+      )}
     </li>
   );
 }

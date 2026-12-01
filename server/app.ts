@@ -324,17 +324,17 @@ export async function buildApp(opts: AppOptions) {
     const parsed = CreateWorkItemBody.safeParse({
       key: `${mr.repoName}-mr-${mr.number}`.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, ''),
       title: mr.title.slice(0, 300),
-      status: 'In review',
+      status: body.data.status,
       jiraKey: findJiraKey(ctx, mr),
-      acknowledgedSkips: body.data.acknowledgedSkips,
     });
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
-    const move = decideTransition(ctx.db, null, 'Inbox', parsed.data.status, ctx.config.load(), parsed.data.acknowledgedSkips);
-    if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
-    if (move.outcome === 'needs_acknowledgement') return reply.code(409).send(needsAcknowledgementBody(move));
+    if (parsed.data.status === 'Inbox') {
+      return reply.code(400).send({ error: 'invalid_status', message: 'A Work Item cannot be created in Inbox' });
+    }
+    const disabled = disabledStatus(parsed.data.status);
+    if (disabled) return reply.code(400).send(disabled);
     try {
       const item = createWorkItem(ctx.db, parsed.data);
-      recordSkips(ctx.db, item.id, move.skipped);
       ctx.db.db.insert(links).values({
         workItemId: item.id, repoPath: mr.repoPath, branch: mr.sourceBranch, worktreePath: null,
         mrRef: JSON.stringify({ forge: mr.forge, number: mr.number, url: mr.url }), createdAt: Date.now(),
