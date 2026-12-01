@@ -61,6 +61,16 @@ glab.snapshot = {
 };
 glab.logs['902'] = 'Running unit tests\nFAIL src/search.test.ts\n  expected 3 to equal 4\nERROR: Job failed: exit code 1';
 
+// An open Merge Request opened outside the app: matches no Link, so discovery puts it in the Inbox.
+glab.open = {
+  viewer: { login: 'me', emails: ['e2e@example.test'] },
+  mergeRequests: [{
+    number: 77, title: 'Adopt me', url: 'https://git.example.test/team/app/-/merge_requests/77', draft: false,
+    sourceBranch: 'feature/adopt-me', updatedAt: new Date().toISOString(), authorLogin: 'me', assigneeLogins: [],
+    commits: [{ authorEmails: ['e2e@example.test'], message: 'Start adopting' }],
+  }],
+};
+
 const app = await buildApp({
   port,
   dbPath: path.join(dir, 'db.sqlite'),
