@@ -289,6 +289,39 @@ test('Feedback description previews Markdown and Esc confirms before discarding'
   expect((await request.delete('/api/settings/feedback-token')).ok()).toBe(true);
 });
 
+test('adds, validates and removes a Reference on a Work Item', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('n');
+  const form = page.getByRole('form', { name: 'New Work Item' });
+  await form.getByLabel('Key', { exact: true }).fill('E2E-2');
+  await form.getByLabel('Title').fill('Reference test');
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('link', { name: /^E2E-2 Reference test/ }).click();
+
+  const section = page.getByRole('region', { name: 'References' });
+  await expect(section.getByText('No References yet')).toBeVisible();
+
+  await section.getByLabel('Reference title').fill('Design doc');
+  await section.getByLabel('Reference URL').fill('https://docs.example.test/design');
+  await section.getByLabel('Reference URL').press('Enter');
+  const link = section.getByRole('link', { name: 'Design doc' });
+  await expect(link).toHaveAttribute('href', 'https://docs.example.test/design');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', /noopener noreferrer/);
+
+  // a javascript: URL is rejected inline and the typed text is kept
+  await section.getByLabel('Reference title').fill('Sneaky');
+  await section.getByLabel('Reference URL').fill('javascript:alert(1)');
+  await section.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(section.getByRole('alert')).toContainText('http or https');
+  await expect(section.getByLabel('Reference URL')).toHaveValue('javascript:alert(1)');
+  await expect(section.getByRole('link', { name: 'Sneaky' })).toHaveCount(0);
+
+  await section.getByRole('button', { name: 'Remove Reference: Design doc' }).click();
+  await expect(section.getByRole('link', { name: 'Design doc' })).toHaveCount(0);
+  await expect(section.getByText('No References yet')).toBeVisible();
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
