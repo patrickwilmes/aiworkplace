@@ -12,6 +12,10 @@ _Avoid_: Task, issue, ticket (a ticket is the Jira-side record, not the Work Ite
 A request recorded in Jira, read-only from this app's perspective. A Work Item can link to one.
 _Avoid_: Issue (reserved for forge issues), story
 
+**Reference**:
+A web address the user attaches to a Work Item, with a required title, to keep related material (docs, designs, threads) one click away. It is added and removed by hand, never derived from the Ticket or Merge Requests, and survives Archive.
+_Avoid_: Link (reserved for a Work Item's branch/Worktree/Merge Request tuple), bookmark, attachment
+
 **Projects Root**:
 The folder (e.g. `~/projects`) scanned for git repositories and their worktrees.
 _Avoid_: Workspace

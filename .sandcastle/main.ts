@@ -7,6 +7,9 @@
 //   Phase 2 (Review):    A second sonnet agent reviews the branch diff and either
 //                        approves it or makes corrections directly on the branch.
 //
+// A third step then pushes the branch, opens a pull request, merges it, and
+// updates local main so the next issue builds on the merged result.
+//
 // Both phases share a single sandbox created via createSandbox(), so the
 // implementer and reviewer work on the same explicit branch.
 //
@@ -23,6 +26,7 @@
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
+import { execFileSync } from "node:child_process";
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -30,7 +34,7 @@ import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
 
 // Maximum number of implement→review cycles to run before stopping.
 // Each cycle works on one issue. Raise this to process more issues per run.
-const MAX_ITERATIONS = 10;
+const MAX_ITERATIONS = 100;
 
 // Hooks run inside the sandbox before the agent starts each iteration.
 // npm install ensures the sandbox always has fresh dependencies.
@@ -42,6 +46,39 @@ const hooks = {
 // starts. Avoids a full npm install from scratch; the hook above handles
 // platform-specific binaries and any packages added since the last copy.
 const copyToWorktree = ["node_modules"];
+
+// The base branch every iteration branches from and every PR targets.
+const BASE_BRANCH = "main";
+
+// Runs on the host (which is already authenticated with gh and git), not in
+// the sandbox, so the container never needs push or merge permissions.
+function host(command: string, args: string[]): string {
+  return execFileSync(command, args, { encoding: "utf8" }).trim();
+}
+
+// Pushes the iteration branch, opens a PR against BASE_BRANCH, merges it, and
+// fast-forwards the local base branch so the next iteration starts from the
+// merged result.
+function openAndMergePullRequest(branch: string, commitCount: number): void {
+  const log = host("git", ["log", `${BASE_BRANCH}..${branch}`, "--format=- %s"]);
+  const title = host("git", ["log", `${BASE_BRANCH}..${branch}`, "--format=%s"]).split("\n").at(-1)!;
+
+  host("git", ["push", "--set-upstream", "origin", branch]);
+
+  const prUrl = host("gh", [
+    "pr", "create",
+    "--base", BASE_BRANCH,
+    "--head", branch,
+    "--title", title,
+    "--body", `Automated by Sandcastle (${commitCount} commit(s)).\n\n${log}`,
+  ]);
+  console.log(`Opened ${prUrl}`);
+
+  host("gh", ["pr", "merge", prUrl, "--merge", "--delete-branch"]);
+  console.log(`Merged ${prUrl}`);
+
+  host("git", ["pull", "--ff-only", "origin", BASE_BRANCH]);
+}
 
 // ---------------------------------------------------------------------------
 // Main loop
@@ -111,6 +148,11 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     });
 
     console.log("\nReview complete.");
+
+    // Phase 3: every iteration ends as a merged pull request. If this throws
+    // (e.g. failing required checks, merge conflict) the run stops rather than
+    // stacking further iterations on an unmerged base.
+    openAndMergePullRequest(branch, implement.commits.length);
   } finally {
     await sandbox.close();
   }
