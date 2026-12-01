@@ -254,10 +254,20 @@ describe('open Merge Request discovery parsers', () => {
   });
 
   it('lists through `gh pr list` and fails clearly when the CLI errors', async () => {
-    const r = scripted((_c, args) => (args[0] === 'api' ? { stdout: fx('github-user.json') } : { stdout: fx('github-open-prs.json') }));
+    const prs = JSON.parse(fx('github-open-prs.json')) as Array<{ number: number; commits: unknown }>;
+    const r = scripted((_c, args) => {
+      if (args[0] === 'api') return { stdout: fx('github-user.json') };
+      if (args[1] === 'view') {
+        const pr = prs.find((p) => String(p.number) === args[2]);
+        return { stdout: JSON.stringify({ commits: pr?.commits ?? [] }) };
+      }
+      return { stdout: JSON.stringify(prs.map(({ commits: _c2, ...rest }) => rest)) };
+    });
     const out = await createGhAdapter(r).listOpenMergeRequests('/repo', '2026-09-01T00:00:00.000Z');
     expect(out.mergeRequests).toHaveLength(2);
-    expect(r.calls.find((c) => c[1] === 'pr')!.join(' ')).toContain('updated:>=2026-09-01');
+    expect(out.mergeRequests.some((m) => m.commits.length > 0)).toBe(true);
+    expect(r.calls.find((c) => c[1] === 'pr' && c[2] === 'list')!.join(',')).not.toContain('commits');
+    expect(r.calls.find((c) => c[1] === 'pr' && c[2] === 'list')!.join(' ')).toContain('updated:>=2026-09-01');
     await expect(createGhAdapter(scripted(() => ({ exitCode: 1, stderr: 'not logged in' }))).listOpenMergeRequests('/r', '2026-09-01T00:00:00Z')).rejects.toThrow('not logged in');
   });
 });

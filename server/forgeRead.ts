@@ -239,20 +239,25 @@ export function parseGitlabOpenMr(mrJson: unknown, commitsJson: unknown): OpenMe
   };
 }
 
-export function parseGithubOpenMrs(json: unknown): OpenMergeRequest[] {
-  return arr(json, 'pull requests').map((p) => ({
-    number: Number(p.number),
-    title: need(p.title, 'title'),
-    url: need(p.url, 'url'),
-    draft: p.isDraft === true,
-    sourceBranch: need(p.headRefName, 'headRefName'),
-    updatedAt: need(p.updatedAt, 'updatedAt'),
-    authorLogin: need(obj(p.author, 'author').login, 'author login'),
-    assigneeLogins: [...loginList(p.assignees, 'login'), ...loginList(p.reviewRequests, 'login')],
-    commits: (Array.isArray(p.commits) ? p.commits : []).map((c) => {
-      const commit = obj(c, 'commit');
-      const emails = (Array.isArray(commit.authors) ? commit.authors : []).map((a) => str((a as Json | null)?.email)).filter((e): e is string => !!e);
-      return { authorEmails: emails, message: str(commit.messageHeadline) ?? '' };
-    }),
-  }));
+export function parseGithubOpenMrs(json: unknown, commitsByNumber?: Map<number, unknown>): OpenMergeRequest[] {
+  return arr(json, 'pull requests').map((p) => {
+    const number = Number(p.number);
+    const fetchedCommits = commitsByNumber?.get(number);
+    const rawCommits = Array.isArray(fetchedCommits) ? fetchedCommits : Array.isArray(p.commits) ? p.commits : [];
+    return {
+      number,
+      title: need(p.title, 'title'),
+      url: need(p.url, 'url'),
+      draft: p.isDraft === true,
+      sourceBranch: need(p.headRefName, 'headRefName'),
+      updatedAt: need(p.updatedAt, 'updatedAt'),
+      authorLogin: need(obj(p.author, 'author').login, 'author login'),
+      assigneeLogins: [...loginList(p.assignees, 'login'), ...loginList(p.reviewRequests, 'login')],
+      commits: rawCommits.map((c) => {
+        const commit = obj(c, 'commit');
+        const emails = (Array.isArray(commit.authors) ? commit.authors : []).map((a) => str((a as Json | null)?.email)).filter((e): e is string => !!e);
+        return { authorEmails: emails, message: str(commit.messageHeadline) ?? '' };
+      }),
+    };
+  });
 }
