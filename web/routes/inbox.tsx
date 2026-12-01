@@ -58,15 +58,39 @@ function TicketRow({ ticket, workItems, onError }: { ticket: InboxTicket; workIt
   );
 }
 
-function MergeRequestRow({ mr }: { mr: InboxMergeRequest }) {
+function MergeRequestRow({ mr, onError }: { mr: InboxMergeRequest; onError: (m: string | null) => void }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const ref = { repoPath: mr.repoPath, forge: mr.forge, number: mr.number };
+  const done = () => {
+    onError(null);
+    void qc.invalidateQueries({ queryKey: ['inbox'] });
+    void qc.invalidateQueries({ queryKey: ['work-items'] });
+  };
+  const create = useMutation({
+    mutationFn: () => apiSend('POST', '/api/inbox/merge-requests/create-work-item', ref, WorkItem),
+    onSuccess: (item) => { done(); void navigate({ to: '/work-items/$id', params: { id: String(item.id) } }); },
+    onError: (e) => onError(e.message),
+  });
+  const dismiss = useMutation({
+    mutationFn: () => apiSend('POST', '/api/inbox/merge-requests/dismiss', ref, InboxResponse),
+    onSuccess: done,
+    onError: (e) => onError(e.message),
+  });
   return (
-    <li className="flex flex-wrap items-baseline gap-3 px-3 py-2">
-      <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline">{mr.repoName} !{mr.number}</a>
-      <span className="min-w-0 flex-1 truncate">{mr.title}</span>
-      {mr.draft && <Badge variant="outline">Draft</Badge>}
-      {mr.kind === 'authored'
-        ? <Badge variant="outline" title={mr.sourceBranch}>Authored</Badge>
-        : <Badge variant="default" title={mr.sourceBranch}>Review Request from {mr.author} (not your work)</Badge>}
+    <li className="space-y-2 px-3 py-2">
+      <div className="flex flex-wrap items-baseline gap-3">
+        <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline">{mr.repoName} !{mr.number}</a>
+        <span className="min-w-0 flex-1 truncate">{mr.title}</span>
+        {mr.draft && <Badge variant="outline">Draft</Badge>}
+        {mr.kind === 'authored'
+          ? <Badge variant="outline" title={mr.sourceBranch}>Authored</Badge>
+          : <Badge variant="default" title={mr.sourceBranch}>Review Request from {mr.author} (not your work)</Badge>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={() => create.mutate()} disabled={create.isPending}>Create Work Item</Button>
+        <Button variant="ghost" onClick={() => dismiss.mutate()} disabled={dismiss.isPending}>Dismiss</Button>
+      </div>
     </li>
   );
 }
@@ -132,7 +156,7 @@ export function InboxPage() {
       )}
       {inbox.data && inbox.data.mergeRequests.length > 0 && (
         <ul aria-label="Merge Requests" className="divide-y divide-border rounded-[var(--radius)] border border-border">
-          {inbox.data.mergeRequests.map((m) => <MergeRequestRow key={`${m.repoPath}:${m.number}`} mr={m} />)}
+          {inbox.data.mergeRequests.map((m) => <MergeRequestRow key={`${m.repoPath}:${m.number}`} mr={m} onError={setError} />)}
         </ul>
       )}
     </div>

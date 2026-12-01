@@ -161,6 +161,63 @@ describe('Inbox Merge Request discovery', () => {
     });
   });
 
+  describe('create Work Item and dismiss', () => {
+    const ref = (repo: string, number: number) => ({ repoPath: repo, forge: 'gitlab', number });
+    const post = (t: Awaited<ReturnType<typeof boot>>['t'], url: string, payload: unknown) =>
+      t.app.inject({ method: 'POST', url, headers: HOST, payload: payload as object });
+
+    it('creates an In review Work Item with a branch-only Link carrying the MR and the Jira key', async () => {
+      const { t, forge, refresh, repo, call } = await boot();
+      forge.open.mergeRequests = [mr(11, { authorLogin: 'me', title: 'Fix the thing', sourceBranch: 'feature/ABC-12-x' })];
+      await refresh();
+      const res = await post(t, '/api/inbox/merge-requests/create-work-item', ref(repo, 11));
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ title: 'Fix the thing', status: 'In review', jiraKey: 'ABC-12' });
+      const ls = t.app.ctx.db.db.select().from(links).all();
+      expect(ls).toHaveLength(1);
+      expect(ls[0]).toMatchObject({ workItemId: res.json().id, repoPath: repo, branch: 'feature/ABC-12-x', worktreePath: null });
+      expect(JSON.parse(ls[0]!.mrRef!)).toMatchObject({ forge: 'gitlab', number: 11 });
+      expect((await call('GET', '/api/inbox')).json().mergeRequests).toEqual([]);
+      expect((await refresh()).mergeRequests).toEqual([]);
+    });
+
+    it('creates from a Review Request, with a Jira key from a commit and none otherwise', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      forge.open.mergeRequests = [
+        mr(12, { authorLogin: 'colleague', assigneeLogins: ['me'], commits: [{ authorEmails: [], message: 'XYZ-9 do it' }] }),
+        mr(13, { authorLogin: 'colleague', assigneeLogins: ['me'] }),
+      ];
+      await refresh();
+      const a = await post(t, '/api/inbox/merge-requests/create-work-item', ref(repo, 12));
+      const b = await post(t, '/api/inbox/merge-requests/create-work-item', ref(repo, 13));
+      expect(a.json()).toMatchObject({ status: 'In review', jiraKey: 'XYZ-9' });
+      expect(b.json()).toMatchObject({ status: 'In review', jiraKey: null });
+    });
+
+    it('404s for an MR that is not in the Inbox', async () => {
+      const { t, repo } = await boot();
+      expect((await post(t, '/api/inbox/merge-requests/create-work-item', ref(repo, 99))).statusCode).toBe(404);
+      expect((await post(t, '/api/inbox/merge-requests/dismiss', ref(repo, 99))).statusCode).toBe(404);
+    });
+
+    it('never resurfaces a dismissed MR', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      forge.open.mergeRequests = [mr(14, { authorLogin: 'me' }), mr(15, { authorLogin: 'me' })];
+      await refresh();
+      const res = await post(t, '/api/inbox/merge-requests/dismiss', ref(repo, 14));
+      expect(res.json().mergeRequests.map((m: { number: number }) => m.number)).toEqual([15]);
+      expect((await refresh()).mergeRequests.map((m: { number: number }) => m.number)).toEqual([15]);
+    });
+
+    it('drops merged or closed MRs, which the Forge stops listing', async () => {
+      const { forge, refresh } = await boot();
+      forge.open.mergeRequests = [mr(16, { authorLogin: 'me' })];
+      expect((await refresh()).mergeRequests).toHaveLength(1);
+      forge.open.mergeRequests = [];
+      expect((await refresh()).mergeRequests).toEqual([]);
+    });
+  });
+
   it('works through the GitHub CLI too', async () => {
     const { forge, refresh } = await boot('github');
     forge.open.mergeRequests = [mr(5, { authorLogin: 'me', url: 'https://github.com/me/app/pull/5' })];

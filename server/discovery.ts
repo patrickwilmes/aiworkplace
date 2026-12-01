@@ -2,7 +2,7 @@ import path from 'node:path';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { InboxMergeRequest } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
-import { links, workItems } from './db/schema.ts';
+import { dismissedMergeRequests, inboxTickets, links, workItems } from './db/schema.ts';
 import type { OpenMergeRequest, OpenMergeRequestListing } from './forge.ts';
 import { isDirectory } from './launch.ts';
 import { repoForge } from './push.ts';
@@ -44,6 +44,41 @@ const attachedKeys = (ctx: AppContext): Set<string> => {
   return keys;
 };
 
+const dismissedKeys = (ctx: AppContext): Set<string> =>
+  new Set(ctx.db.db.select().from(dismissedMergeRequests).all().map((d) => mrKey(d.repoPath, d.forge, d.number)));
+
+/** Drops an MR from the in-memory Inbox until the next discovery. */
+export function forgetMergeRequest(ctx: AppContext, repoPath: string, forge: string, number: number): void {
+  if (ctx.discovered) {
+    ctx.discovered = {
+      ...ctx.discovered,
+      mergeRequests: ctx.discovered.mergeRequests.filter((m) => mrKey(m.repoPath, m.forge, m.number) !== mrKey(repoPath, forge, number)),
+    };
+  }
+}
+
+export function dismissMergeRequest(ctx: AppContext, repoPath: string, forge: string, number: number, now = Date.now()): void {
+  ctx.db.db.insert(dismissedMergeRequests).values({ repoPath, forge, number, dismissedAt: now }).onConflictDoNothing().run();
+  forgetMergeRequest(ctx, repoPath, forge, number);
+}
+
+const JIRA_KEY_RE = /(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-\d+(?![0-9])/gi;
+
+/**
+ * The Jira key an MR refers to in its branch or commits. A key written in upper case counts as is;
+ * a lower-case one (typical in branch names) counts only when it names a Ticket the app already knows.
+ */
+export function findJiraKey(ctx: AppContext, mr: { sourceBranch: string; commitMessages: string[] }): string | null {
+  const found = [mr.sourceBranch, ...mr.commitMessages].flatMap((t) => t.match(JIRA_KEY_RE) ?? []);
+  if (!found.length) return null;
+  const known = new Set([
+    ...ctx.db.db.select({ key: inboxTickets.key }).from(inboxTickets).all().map((t) => t.key),
+    ...ctx.db.db.select({ key: workItems.jiraKey }).from(workItems).all().flatMap((w) => (w.key ? [w.key] : [])),
+  ].map((k) => k.toUpperCase()));
+  const candidates = found.filter((k) => k === k.toUpperCase() || known.has(k.toUpperCase())).map((k) => k.toUpperCase());
+  return candidates.find((k) => known.has(k)) ?? candidates[0] ?? null;
+}
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** True when `key` appears in `text` as a whole Jira key (ABC-1 does not match ABC-12). */
@@ -80,6 +115,7 @@ export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): 
   const errors: string[] = [];
   const found: InboxMergeRequest[] = [];
   const attached = attachedKeys(ctx);
+  const dismissed = dismissedKeys(ctx);
 
   for (const repoPath of managedMap(ctx.db).keys()) {
     if (!isDirectory(repoPath)) continue;
@@ -97,7 +133,8 @@ export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): 
       const listing = await adapter.listOpenMergeRequests(repoPath, since);
       for (const mr of listing.mergeRequests) {
         if (Date.parse(mr.updatedAt) < Date.parse(since)) continue;
-        if (attached.has(mrKey(repoPath, forge, mr.number))) continue;
+        const key = mrKey(repoPath, forge, mr.number);
+        if (attached.has(key) || dismissed.has(key)) continue;
         const kind = classify(mr, listing, gitEmail);
         if (!kind) continue;
         if (kind === 'authored' && attachAuthored(ctx, repoPath, forge, mr, now)) {
@@ -107,6 +144,7 @@ export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): 
         found.push(InboxMergeRequest.parse({
           forge, repoPath, repoName: name, number: mr.number, title: mr.title, url: mr.url, draft: mr.draft,
           sourceBranch: mr.sourceBranch, author: mr.authorLogin, kind, updatedAt: mr.updatedAt,
+          commitMessages: mr.commits.map((c) => c.message),
         }));
       }
     } catch (e) {

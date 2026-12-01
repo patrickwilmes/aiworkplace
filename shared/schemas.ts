@@ -343,6 +343,8 @@ export const InboxMergeRequest = z.object({
   /** 'authored' = the user's own work; 'review-request' = assigned to the user for review. */
   kind: z.enum(['authored', 'review-request']),
   updatedAt: z.string(),
+  /** Commit messages, used to find a Jira key when creating a Work Item. */
+  commitMessages: z.array(z.string()).default([]),
 });
 export type InboxMergeRequest = z.infer<typeof InboxMergeRequest>;
 
@@ -354,6 +356,15 @@ export const InboxResponse = z.object({
   lastSync: z.object({ ok: z.boolean(), message: z.string(), at: z.number() }).nullable(),
 });
 export type InboxResponse = z.infer<typeof InboxResponse>;
+
+export const InboxMergeRequestRef = z.object({
+  repoPath: z.string().min(1),
+  forge: z.enum(['gitlab', 'github']),
+  number: z.number().int(),
+});
+export type InboxMergeRequestRef = z.infer<typeof InboxMergeRequestRef>;
+
+export const CreateFromMergeRequestBody = InboxMergeRequestRef.extend({ acknowledgedSkips: AcknowledgedSkips });
 
 export const LinkTicketBody = z.object({ workItemId: z.number().int() });
 
