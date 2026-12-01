@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ArchiveBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { archiveWorkItem, buildPlan, getArchiveRecord } from '../archive.ts';
-import { decideTransition } from '../transitions.ts';
+import { blockedBody, decideTransition } from '../transitions.ts';
 import { getWorkItem } from '../workItems.ts';
 import { WorktreeError } from '../worktrees.ts';
 
@@ -21,7 +21,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
     if (!item) return reply.code(404).send(notFound);
     if (item.status === 'Archived') return reply.code(409).send({ error: 'already_archived', message: 'This Work Item is already archived.' });
     const move = decideTransition(ctx.db, item.id, item.status, 'Archived', ctx.config.load());
-    if (move.outcome === 'blocked') return reply.code(409).send({ error: 'move_blocked', message: move.message, status: move.status, openItems: move.openItems });
+    if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
     return await buildPlan(ctx, item);
   });
 
@@ -29,7 +29,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
     const item = getWorkItem(ctx.db, idOf(req));
     if (!item) return reply.code(404).send(notFound);
     const move = item.status === 'Archived' ? null : decideTransition(ctx.db, item.id, item.status, 'Archived', ctx.config.load());
-    if (move?.outcome === 'blocked') return reply.code(409).send({ error: 'move_blocked', message: move.message, status: move.status, openItems: move.openItems });
+    if (move?.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
     const parsed = ArchiveBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'confirmation_required', message: `Archiving needs explicit confirmation of the plan. ${z.prettifyError(parsed.error)}` });

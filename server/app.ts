@@ -24,7 +24,7 @@ import { MrViewService } from './mrService.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
-import { decideTransition } from './transitions.ts';
+import { blockedBody, decideTransition } from './transitions.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
@@ -348,9 +348,6 @@ export async function buildApp(opts: AppOptions) {
     status === 'Awaiting Deploy' && !ctx.config.load().awaitingDeployEnabled
       ? { error: 'status_disabled', message: 'Awaiting Deploy is turned off in Settings' }
       : null;
-
-  const blockedBody = (m: { status: string; openItems: string[]; message: string }) =>
-    ({ error: 'move_blocked', message: m.message, status: m.status, openItems: m.openItems });
 
   app.get('/api/work-items', async () => listWorkItems(ctx.db));
   app.get('/api/work-items/:id', async (req, reply) => {

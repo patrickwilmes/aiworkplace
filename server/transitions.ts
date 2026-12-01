@@ -6,6 +6,12 @@ export type Transition =
   | { outcome: 'allowed' }
   | { outcome: 'blocked'; status: WorkItemStatus; openItems: string[]; message: string };
 
+export type BlockedTransition = Extract<Transition, { outcome: 'blocked' }>;
+
+/** The 409 response body for a blocked move. */
+export const blockedBody = (m: BlockedTransition) =>
+  ({ error: 'move_blocked', message: m.message, status: m.status, openItems: m.openItems });
+
 const blocked = (status: WorkItemStatus, openItems: string[], what: string): Transition => ({
   outcome: 'blocked',
   status,
