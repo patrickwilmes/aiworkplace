@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from '@tanstack/react-router';
-import { LinkList, ScanResult, SettingsResponse, type WorktreeStatus, type DanglingReason, type LaunchTarget, type Link, type WorkItem } from '@shared/schemas';
+import { LinkList, MergeRequestView, ScanResult, SettingsResponse, type WorktreeStatus, type DanglingReason, type LaunchTarget, type Link, type WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
@@ -78,6 +78,28 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
   );
 }
 
+function AttachedMergeRequest({ link }: { link: Link }) {
+  const mr = link.mr!;
+  const view = useQuery({
+    queryKey: ['links', link.id, 'mr-status'],
+    queryFn: () => apiGet(`/api/links/${link.id}/merge-request-status`, MergeRequestView),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const info = view.data?.mr;
+  return (
+    <li className="flex flex-wrap items-center gap-2 px-3 py-2">
+      <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline" aria-label={`Open ${link.repoName} ${mr.forge === 'github' ? 'PR #' : 'MR !'}${mr.number} on the Forge`}>
+        {link.repoName} {mr.forge === 'github' ? '#' : '!'}{mr.number}
+      </a>
+      <code className="text-xs">{link.branch}</code>
+      {info && <Badge variant={info.state === 'open' ? 'success' : 'outline'}>{info.state}</Badge>}
+      {info?.draft && <Badge variant="outline">Draft</Badge>}
+      {view.isError && <span className="text-xs text-muted-foreground" title={view.error.message}>state unavailable</span>}
+    </li>
+  );
+}
+
 export function Links({ item }: { item: WorkItem }) {
   const qc = useQueryClient();
   const git = useFeature('git');
@@ -128,7 +150,18 @@ export function Links({ item }: { item: WorkItem }) {
     onError: (e) => setError(e.message),
   });
 
+  const attachedMrs = links.data?.filter((l) => l.mr) ?? [];
+
   return (
+    <>
+    {attachedMrs.length > 0 && (
+      <section aria-label="Merge Requests" className="space-y-2">
+        <h2 className="text-sm font-semibold text-muted-foreground">Merge Requests</h2>
+        <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+          {attachedMrs.map((l) => <AttachedMergeRequest key={l.id} link={l} />)}
+        </ul>
+      </section>
+    )}
     <section aria-label="Worktrees" className="space-y-2">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-muted-foreground">Worktrees</h2>
@@ -184,5 +217,6 @@ export function Links({ item }: { item: WorkItem }) {
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </section>
+    </>
   );
 }
