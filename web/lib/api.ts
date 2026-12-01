@@ -3,7 +3,9 @@ import { ApiError, WORK_ITEM_STATUSES } from '@shared/schemas';
 import { confirmDialog } from '@/lib/confirm';
 
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number,
+  constructor(
+    message: string,
+    readonly status: number,
     readonly code?: string,
     readonly incomplete?: { status: string; openItems: string[] }[],
   ) {
@@ -13,8 +15,9 @@ export class ApiRequestError extends Error {
 
 async function fail(path: string, res: Response): Promise<never> {
   const parsed = ApiError.safeParse(await res.json().catch(() => null));
-  const message = parsed.success ? (parsed.data.message ?? parsed.data.error) : `${path} failed: ${res.status}`;
-  throw new ApiRequestError(message, res.status, parsed.success ? parsed.data.error : undefined, parsed.success ? parsed.data.incomplete : undefined);
+  if (!parsed.success) throw new ApiRequestError(`${path} failed: ${res.status}`, res.status);
+  const { error, message, incomplete } = parsed.data;
+  throw new ApiRequestError(message ?? error, res.status, error, incomplete);
 }
 
 export async function apiGet<S extends z.ZodType>(path: string, schema: S): Promise<z.infer<S>> {
