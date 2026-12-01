@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { worktreeName } from '../shared/naming.ts';
-import { MergeRequestRef, type DanglingReason, type Link, type ManagedConfig, type WorkItem } from '../shared/schemas.ts';
+import { MergeRequestRef, type BranchEntry, type DanglingReason, type Link, type ManagedConfig, type WorkItem } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
 import { links, workItems } from './db/schema.ts';
 import type { Runner } from './exec.ts';
@@ -69,12 +69,12 @@ export interface CreatedLink {
  * Every collision is checked before anything is created and nothing is ever overwritten.
  */
 export async function createWorktree(
-  d: Db, runner: Runner, item: WorkItem, repoPath: string, projectsRoot: string, customBranch?: string,
+  d: Db, runner: Runner, item: WorkItem, repoPath: string, projectsRoot: string, customBranch?: string, existingBranch?: string,
 ): Promise<CreatedLink> {
   const managed = requireManaged(d, repoPath);
   const name = worktreeName(item.key, item.title);
   if (!name) throw new WorktreeError('invalid_name', 'Could not derive a worktree name from this Work Item key.');
-  const branch = customBranch ?? `${managed.branchPrefix}${name}`;
+  const branch = existingBranch ?? customBranch ?? `${managed.branchPrefix}${name}`;
   const storage = path.join(normalizePath(projectsRoot), '.worktrees', path.basename(repoPath));
   const wtPath = path.join(storage, name);
   if (path.dirname(wtPath) !== storage) throw new WorktreeError('invalid_name', 'Derived worktree path escapes the storage folder.');
@@ -83,13 +83,31 @@ export async function createWorktree(
   if (fmt.exitCode !== 0) throw new WorktreeError('invalid_branch', `"${branch}" is not a valid branch name. Nothing was created.`);
 
   if (fs.existsSync(wtPath)) throw new WorktreeError('path_exists', `A file or folder already exists at ${wtPath}. Nothing was changed.`, 409);
-  const exists = await git(runner, repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
-  if (exists.exitCode === 0) throw new WorktreeError('branch_exists', `The branch "${branch}" already exists in this Repository. Attach its worktree instead, or choose another key. Nothing was changed.`, 409);
+  if (!existingBranch) {
+    const exists = await git(runner, repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (exists.exitCode === 0) throw new WorktreeError('branch_exists', `The branch "${branch}" already exists in this Repository. Attach its worktree instead, or choose another key. Nothing was changed.`, 409);
+  }
   assertLinkFree(d, item.id, repoPath, branch, wtPath);
 
-  const base = await resolveBase(runner, repoPath, managed);
+  const base = existingBranch ? null : await resolveBase(runner, repoPath, managed);
   const fetch = await git(runner, repoPath, ['fetch', 'origin'], FETCH_TIMEOUT);
   if (fetch.exitCode !== 0) throw new WorktreeError('fetch_failed', `git fetch failed: ${fetch.stderr.trim() || 'unknown error'}`, 502);
+
+  if (existingBranch) {
+    const entry = (await listBranches(d, runner, item.id, repoPath)).find((b) => b.name === existingBranch);
+    if (!entry) throw new WorktreeError('unknown_branch', `The branch "${existingBranch}" does not exist in this Repository. Nothing was created.`, 404);
+    if (entry.disabled) throw new WorktreeError('branch_unavailable', `${entry.reason} Nothing was created.`, 409);
+    fs.mkdirSync(storage, { recursive: true });
+    // A local branch is checked out untouched; a remote-only one becomes a local branch tracking origin/<name>.
+    const args = entry.local
+      ? ['worktree', 'add', wtPath, branch]
+      : ['worktree', 'add', '--track', '-b', branch, wtPath, `origin/${branch}`];
+    const added = await git(runner, repoPath, args);
+    if (added.exitCode !== 0) throw new WorktreeError('worktree_add_failed', `git worktree add failed: ${added.stderr.trim() || 'unknown error'}`, 500);
+    insertLink(d, item.id, repoPath, branch, wtPath);
+    return { repoPath, branch, worktreePath: wtPath };
+  }
+
   const baseRef = `refs/remotes/origin/${base}`;
   const ok = await git(runner, repoPath, ['rev-parse', '--verify', '--quiet', baseRef]);
   if (ok.exitCode !== 0) throw new WorktreeError('base_missing', `The base branch origin/${base} does not exist in this Repository.`, 409);
@@ -101,6 +119,39 @@ export async function createWorktree(
 
   insertLink(d, item.id, repoPath, branch, wtPath);
   return { repoPath, branch, worktreePath: wtPath };
+}
+
+/**
+ * Local and `origin/*` branches merged by name. A branch is disabled when it is checked out in any
+ * worktree (the main checkout included) or already linked to this Work Item.
+ */
+export async function listBranches(d: Db, runner: Runner, workItemId: number, repoPath: string): Promise<BranchEntry[]> {
+  requireManaged(d, repoPath);
+  const refs = await git(runner, repoPath, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin']);
+  if (refs.exitCode !== 0) throw new WorktreeError('repo_unreadable', `git could not read this Repository: ${refs.stderr.trim()}`, 502);
+  const wts = await git(runner, repoPath, ['worktree', 'list', '--porcelain']);
+  if (wts.exitCode !== 0) throw new WorktreeError('repo_unreadable', `git could not read this Repository: ${wts.stderr.trim()}`, 502);
+
+  const byName = new Map<string, { local: boolean; remote: boolean }>();
+  for (const ref of refs.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const local = ref.startsWith('refs/heads/');
+    const name = ref.replace(local ? 'refs/heads/' : 'refs/remotes/origin/', '');
+    if (!local && name === 'HEAD') continue;
+    const e = byName.get(name) ?? { local: false, remote: false };
+    if (local) e.local = true; else e.remote = true;
+    byName.set(name, e);
+  }
+  const checkedOut = new Map(parseWorktreeList(wts.stdout).filter((w) => w.branch).map((w) => [w.branch!, w]));
+  const linked = new Set(d.db.select({ branch: links.branch }).from(links)
+    .where(and(eq(links.workItemId, workItemId), eq(links.repoPath, repoPath))).all().map((r) => r.branch));
+
+  return [...byName.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, e]) => {
+    const wt = checkedOut.get(name);
+    const reason = wt
+      ? `Checked out ${wt.isMain ? 'in the main checkout' : 'in a worktree'} at ${wt.path}.`
+      : linked.has(name) ? 'Already linked to this Work Item.' : null;
+    return { name, ...e, disabled: reason !== null, reason };
+  });
 }
 
 /** Attaches a worktree that already exists and is registered with the Repository. */

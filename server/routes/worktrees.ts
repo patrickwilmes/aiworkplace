@@ -1,13 +1,13 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { AttachWorktreeBody, CreateWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
+import { AttachWorktreeBody, BranchList, CreateWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { ExecError } from '../exec.ts';
 import { buildLaunch, isDirectory } from '../launch.ts';
 import { links } from '../db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { getWorkItem } from '../workItems.ts';
-import { attachWorktree, createWorktree, deleteLink, listLinks, WorktreeError } from '../worktrees.ts';
+import { attachWorktree, createWorktree, deleteLink, listBranches, listLinks, WorktreeError } from '../worktrees.ts';
 
 export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): void {
   const idOf = (req: { params: unknown }) => Number((req.params as { id: string }).id);
@@ -35,13 +35,24 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
     return Link.parse(all.find((l) => l.id === row.id));
   });
 
+  app.get('/api/work-items/:id/branches', async (req, reply) => {
+    if (!getWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
+    const repoPath = (req.query as { repoPath?: string }).repoPath;
+    if (!repoPath) return reply.code(400).send({ error: 'invalid_request', message: 'repoPath is required' });
+    try {
+      return BranchList.parse(await listBranches(ctx.db, ctx.runner, idOf(req), repoPath));
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
   app.post('/api/work-items/:id/worktrees', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));
     if (!item) return reply.code(404).send(notFound);
     const parsed = CreateWorktreeBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_request', message: z.prettifyError(parsed.error) });
     try {
-      await createWorktree(ctx.db, ctx.runner, item, parsed.data.repoPath, ctx.config.load().projectsRoot, parsed.data.branch);
+      await createWorktree(ctx.db, ctx.runner, item, parsed.data.repoPath, ctx.config.load().projectsRoot, parsed.data.branch, parsed.data.existingBranch);
     } catch (e) {
       return fail(reply, e);
     }

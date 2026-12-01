@@ -345,3 +345,119 @@ describe('dangling links (ADR-0001)', () => {
     await app.close();
   });
 });
+
+describe('existing branches', () => {
+  async function remoteBranch(f: Awaited<ReturnType<typeof fixture>>, name: string) {
+    await git(f.seed, 'checkout', '-q', '-b', name);
+    await git(f.seed, 'commit', '-q', '--allow-empty', '-m', `on ${name}`);
+    await git(f.seed, 'push', '-q', f.origin, name);
+    await git(f.seed, 'checkout', '-q', 'main');
+  }
+  const branches = (call: Awaited<ReturnType<typeof boot>>['call'], id: number, repo: string) =>
+    call('GET', `/api/work-items/${id}/branches?repoPath=${encodeURIComponent(repo)}`);
+
+  it('lists local and remote branches merged by name, disabling checked-out and linked ones', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    await remoteBranch(f, 'remote-only');
+    await git(f.repo, 'fetch', '-q', 'origin');
+    await git(f.repo, 'branch', 'local-only');
+    const other = path.join(f.base, 'other-wt');
+    await git(f.repo, 'worktree', 'add', '-q', other, '-b', 'in-worktree');
+    const wi = await item('K-20', 'list');
+    const second = await item('K-21', 'other');
+    await git(f.repo, 'branch', 'linked-here');
+    await git(f.repo, 'branch', 'linked-else');
+    await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, existingBranch: 'linked-here' });
+    await call('POST', `/api/work-items/${second.id}/worktrees`, { repoPath: f.repo, existingBranch: 'linked-else' });
+
+    const res = await branches(call, wi.id, f.repo);
+    expect(res.statusCode).toBe(200);
+    const list = res.json() as { name: string; local: boolean; remote: boolean; disabled: boolean; reason: string | null }[];
+    const by = Object.fromEntries(list.map((b) => [b.name, b]));
+    expect(list.map((b) => b.name)).toEqual([...new Set(list.map((b) => b.name))]);
+    expect(by['HEAD']).toBeUndefined();
+    expect(by['remote-only']).toMatchObject({ local: false, remote: true, disabled: false, reason: null });
+    expect(by['local-only']).toMatchObject({ local: true, remote: false, disabled: false });
+    expect(by['main']).toMatchObject({ local: true, remote: true, disabled: true });
+    expect(by['main']!.reason).toContain(f.repo);
+    expect(by['in-worktree']).toMatchObject({ disabled: true });
+    expect(by['in-worktree']!.reason).toContain(other);
+    expect(by['linked-here']).toMatchObject({ disabled: true });
+    expect(by['linked-else']!.disabled).toBe(true);
+    await app.close();
+  });
+
+  it('keeps a branch linked only to another Work Item selectable once its worktree is gone', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    const a = await item('K-22', 'a');
+    const b = await item('K-23', 'b');
+    await git(f.repo, 'branch', 'shared');
+    const created = await call('POST', `/api/work-items/${a.id}/worktrees`, { repoPath: f.repo, existingBranch: 'shared' });
+    const wtPath = created.json()[0].worktreePath as string;
+    await git(f.repo, 'worktree', 'remove', '--force', wtPath);
+    const res = (await branches(call, b.id, f.repo)).json() as { name: string; disabled: boolean }[];
+    expect(res.find((x) => x.name === 'shared')!.disabled).toBe(false);
+    const own = (await branches(call, a.id, f.repo)).json() as { name: string; disabled: boolean; reason: string }[];
+    const mine = own.find((x) => x.name === 'shared')!;
+    expect(mine.disabled).toBe(true);
+    expect(mine.reason).toContain('linked to this Work Item');
+    await app.close();
+  });
+
+  it('creates from a remote-only branch as a local branch tracking origin/<name>', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    await remoteBranch(f, 'feature/remote');
+    const wi = await item('K-24', 'From Remote');
+    const res = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, existingBranch: 'feature/remote' });
+    expect(res.statusCode).toBe(201);
+    const wtPath = path.join(f.projects, '.worktrees', 'app', 'K-24-from-remote');
+    expect(res.json()[0]).toMatchObject({ branch: 'feature/remote', worktreePath: wtPath, state: 'ok', liveBranch: 'feature/remote' });
+    expect(await git(wtPath, 'rev-parse', 'HEAD')).toBe(await git(f.seed, 'rev-parse', 'feature/remote'));
+    expect(await git(f.repo, 'config', '--get', 'branch.feature/remote.remote')).toBe('origin');
+    expect(await git(f.repo, 'config', '--get', 'branch.feature/remote.merge')).toBe('refs/heads/feature/remote');
+    await app.close();
+  });
+
+  it('checks out an existing local branch untouched, without pulling or resetting', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    await remoteBranch(f, 'stale');
+    await git(f.repo, 'fetch', '-q', 'origin');
+    await git(f.repo, 'branch', 'stale', 'origin/stale');
+    const before = await git(f.repo, 'rev-parse', 'stale');
+    await git(f.seed, 'checkout', '-q', 'stale');
+    await git(f.seed, 'commit', '-q', '--allow-empty', '-m', 'newer');
+    await git(f.seed, 'push', '-q', f.origin, 'stale');
+    const wi = await item('K-25', 'Local');
+    const res = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, existingBranch: 'stale' });
+    expect(res.statusCode).toBe(201);
+    expect(await git(f.repo, 'rev-parse', 'stale')).toBe(before);
+    expect(await git(res.json()[0].worktreePath, 'rev-parse', 'HEAD')).toBe(before);
+    await app.close();
+  });
+
+  it('rejects a branch checked out elsewhere, an unknown branch, and both fields at once', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    const wi = await item('K-26', 'Reject');
+    const taken = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, existingBranch: 'main' });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json().error).toBe('branch_unavailable');
+    const unknown = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, existingBranch: 'nope' });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().error).toBe('unknown_branch');
+    const both = await call('POST', `/api/work-items/${wi.id}/worktrees`, { repoPath: f.repo, existingBranch: 'main', branch: 'x' });
+    expect(both.statusCode).toBe(400);
+    expect(fs.existsSync(path.join(f.projects, '.worktrees'))).toBe(false);
+    expect((await call('GET', `/api/work-items/${wi.id}/links`)).json()).toHaveLength(0);
+    await app.close();
+  });
+});
