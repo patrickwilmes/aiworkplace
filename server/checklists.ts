@@ -1,4 +1,4 @@
-import { and, eq, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { effectiveStatuses, type ChecklistSection, type ChecklistTemplateBody, type Settings, type WorkItemStatus } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
@@ -59,4 +59,16 @@ export function recordSkips({ db }: Db, workItemId: number, statuses: WorkItemSt
     db.insert(skipAcknowledgements).values({ workItemId, status, acknowledgedAt: now })
       .onConflictDoUpdate({ target: [skipAcknowledgements.workItemId, skipAcknowledgements.status], set: { acknowledgedAt: now } }).run();
   }
+}
+
+/** A backward move wipes ticks and skip acknowledgements from the landing Status through the Status left. */
+export function resetForBackwardMove({ db }: Db, workItemId: number, from: WorkItemStatus, to: WorkItemStatus, settings: Settings): void {
+  const order = effectiveStatuses(settings.awaitingDeployEnabled);
+  const toIndex = order.indexOf(to);
+  const fromIndex = order.indexOf(from);
+  if (toIndex >= fromIndex) return;
+  const range = order.slice(toIndex, fromIndex + 1);
+  const itemIds = range.flatMap((s) => (settings.checklists[s] ?? []).map((i) => i.id));
+  if (itemIds.length) db.delete(checklistTicks).where(and(eq(checklistTicks.workItemId, workItemId), inArray(checklistTicks.itemId, itemIds))).run();
+  db.delete(skipAcknowledgements).where(and(eq(skipAcknowledgements.workItemId, workItemId), inArray(skipAcknowledgements.status, range))).run();
 }
