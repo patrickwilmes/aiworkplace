@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { effectiveStatuses, Settings, SettingsResponse, WORK_ITEM_STATUSES, type WorkItemStatus } from '@shared/schemas';
+import { CHECKLIST_ITEM_MAX, effectiveStatuses, Settings, SettingsResponse, WORK_ITEM_STATUSES, type WorkItemStatus } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -69,7 +69,7 @@ function ChecklistEditor({ status, items }: { status: WorkItemStatus; items: Ite
             <Input
               aria-label={`Rename: ${it.text}`}
               defaultValue={it.text}
-              maxLength={200}
+              maxLength={CHECKLIST_ITEM_MAX}
               onBlur={(e) => {
                 const text = e.target.value.trim();
                 if (text === it.text) return;
@@ -93,7 +93,7 @@ function ChecklistEditor({ status, items }: { status: WorkItemStatus; items: Ite
           save.mutate([...items, { text }], { onSuccess: () => form.reset() });
         }}
       >
-        <Input name="text" aria-label={`Add item to ${status}`} placeholder="Add a Checklist Item" maxLength={200} />
+        <Input name="text" aria-label={`Add item to ${status}`} placeholder="Add a Checklist Item" maxLength={CHECKLIST_ITEM_MAX} />
         <Button type="submit" variant="outline">Add</Button>
       </form>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
