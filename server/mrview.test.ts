@@ -79,6 +79,27 @@ describe('GET /api/links/:id/merge-request-status', () => {
     await app.close();
   });
 
+  it('serves a GitHub request with its pipeline and failed-job log the same way', async () => {
+    const { app, call, base, link } = await withMr();
+    const gh = app.ctx.gh as unknown as ReturnType<typeof fakeForge>;
+    gh.snapshot = SNAPSHOT;
+    gh.logs['902'] = 'gh failure\n';
+    app.ctx.db.sqlite.prepare('update links set mr_ref = ? where id = ?')
+      .run(JSON.stringify({ forge: 'github', number: 5, url: 'https://github.com/o/r/pull/5' }), link.id);
+    expect((await call('GET', `${base}/merge-request-status`)).json().pipeline.status).toBe('failed');
+    expect((await call('GET', `${base}/jobs/902/log`)).json()).toMatchObject({ tail: 'gh failure\n' });
+    await app.close();
+  });
+
+  it('returns a null pipeline for a request that has none', async () => {
+    const { app, call, base, adapter } = await withMr();
+    adapter.snapshot = { ...SNAPSHOT, pipeline: null };
+    const v = (await call('GET', `${base}/merge-request-status`)).json();
+    expect(v.pipeline).toBeNull();
+    expect(v.pipelineError).toBeNull();
+    await app.close();
+  });
+
   it('exposes the stored request on the Link', async () => {
     const { app, call, base } = await withMr();
     expect((await call('GET', base)).json().mr).toMatchObject({ forge: 'gitlab', number: 17 });

@@ -50,6 +50,27 @@ function JobRow({ linkId, job }: { linkId: number; job: PipelineJob }) {
   );
 }
 
+/** Pipeline stages and jobs with pass/fail marked; failed jobs expand to their log tail. */
+export function PipelineDetail({ linkId, pipeline, pipelineError }: { linkId: number; pipeline: MergeRequestView['pipeline']; pipelineError: string | null }) {
+  return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-muted-foreground">Pipeline</h3>
+          {pipeline && <StatusBadge status={pipeline.status} />}
+          {pipeline?.url && <a href={pipeline.url} target="_blank" rel="noreferrer" className="text-xs underline">Open</a>}
+        </div>
+        {pipelineError && <p role="alert" className="text-sm text-destructive">Pipeline unavailable: {pipelineError}</p>}
+        {!pipeline && !pipelineError && <p className="text-sm text-muted-foreground">No pipeline has run for this request.</p>}
+        {pipeline?.stages.map((st) => (
+          <div key={st.name} className="rounded-[var(--radius)] border border-border">
+            <div className="flex items-center gap-2 bg-muted px-3 py-1 text-sm font-medium">{st.name} <StatusBadge status={st.status} /></div>
+            <ul className="divide-y divide-border">{st.jobs.map((j) => <JobRow key={j.id} linkId={linkId} job={j} />)}</ul>
+          </div>
+        ))}
+      </div>
+  );
+}
+
 /** Merge Request state, review threads waiting, and the read-only Pipeline. */
 export function MergeRequestStatus({ linkId }: { linkId: number }) {
   const qc = useQueryClient();
@@ -96,21 +117,7 @@ export function MergeRequestStatus({ linkId }: { linkId: number }) {
       </div>
       <p className="text-sm">{mr.title} <span className="text-muted-foreground">· <code>{mr.sourceBranch}</code> → <code>{mr.targetBranch}</code></span></p>
 
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-muted-foreground">Pipeline</h3>
-          {pipeline && <StatusBadge status={pipeline.status} />}
-          {pipeline?.url && <a href={pipeline.url} target="_blank" rel="noreferrer" className="text-xs underline">Open</a>}
-        </div>
-        {pipelineError && <p role="alert" className="text-sm text-destructive">Pipeline unavailable: {pipelineError}</p>}
-        {!pipeline && !pipelineError && <p className="text-sm text-muted-foreground">No pipeline has run for this request.</p>}
-        {pipeline?.stages.map((st) => (
-          <div key={st.name} className="rounded-[var(--radius)] border border-border">
-            <div className="flex items-center gap-2 bg-muted px-3 py-1 text-sm font-medium">{st.name} <StatusBadge status={st.status} /></div>
-            <ul className="divide-y divide-border">{st.jobs.map((j) => <JobRow key={j.id} linkId={linkId} job={j} />)}</ul>
-          </div>
-        ))}
-      </div>
+      <PipelineDetail linkId={linkId} pipeline={pipeline} pipelineError={pipelineError} />
     </div>
   );
 }
