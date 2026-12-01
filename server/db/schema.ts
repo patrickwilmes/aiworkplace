@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, integer, text, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core';
 
 // Placeholder table so the migration runner has something real to apply.
 // Domain tables arrive with their tickets (see docs/tickets).
@@ -40,6 +40,18 @@ export const inboxTickets = sqliteTable('inbox_tickets', {
   seen: integer('seen', { mode: 'boolean' }).notNull().default(true),
   fetchedAt: integer('fetched_at').notNull(),
 });
+
+/** Permanently dismissed Inbox Merge Requests, keyed by Repository, Forge and number (ADR 0003). */
+export const dismissedMergeRequests = sqliteTable(
+  'dismissed_merge_requests',
+  {
+    repoPath: text('repo_path').notNull(),
+    forge: text('forge').notNull(),
+    number: integer('number').notNull(),
+    dismissedAt: integer('dismissed_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.repoPath, t.forge, t.number] })],
+);
 
 export const managedRepos = sqliteTable('managed_repos', {
   path: text('path').primaryKey(),

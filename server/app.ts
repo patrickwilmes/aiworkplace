@@ -6,7 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, type WorkItemStatus, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
+  UpdateWorkItemBody, InboxMergeRequestRef, CreateFromMergeRequestBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, type WorkItemStatus, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
@@ -18,7 +18,8 @@ import {
   clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
 } from './repos.ts';
 import { ProjectsRootError, Scanner } from './scanner.ts';
-import { discoverMergeRequests, type DiscoveryResult } from './discovery.ts';
+import { links } from './db/schema.ts';
+import { discoverMergeRequests, dismissMergeRequest, findJiraKey, forgetMergeRequest, type DiscoveryResult } from './discovery.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { MrViewService } from './mrService.ts';
@@ -303,6 +304,49 @@ export async function buildApp(opts: AppOptions) {
   app.post('/api/inbox/merge-requests/refresh', async () => {
     await refreshMergeRequests();
     return inboxResponse();
+  });
+  const mrNotFound = { error: 'not_found', message: 'Merge Request is not in the Inbox. Refresh and try again.' };
+  const findInboxMr = (ref: { repoPath: string; forge: string; number: number }) =>
+    ctx.discovered?.mergeRequests.find((m) => m.repoPath === ref.repoPath && m.forge === ref.forge && m.number === ref.number);
+  app.post('/api/inbox/merge-requests/dismiss', async (req, reply) => {
+    const parsed = InboxMergeRequestRef.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_merge_request', message: z.prettifyError(parsed.error) });
+    if (!findInboxMr(parsed.data)) return reply.code(404).send(mrNotFound);
+    dismissMergeRequest(ctx, parsed.data.repoPath, parsed.data.forge, parsed.data.number);
+    ctx.hub.publish({ type: 'inbox' });
+    return inboxResponse();
+  });
+  app.post('/api/inbox/merge-requests/create-work-item', async (req, reply) => {
+    const body = CreateFromMergeRequestBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'invalid_merge_request', message: z.prettifyError(body.error) });
+    const mr = findInboxMr(body.data);
+    if (!mr) return reply.code(404).send(mrNotFound);
+    const parsed = CreateWorkItemBody.safeParse({
+      key: `${mr.repoName}-mr-${mr.number}`.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, ''),
+      title: mr.title.slice(0, 300),
+      status: 'In review',
+      jiraKey: findJiraKey(ctx, mr),
+      acknowledgedSkips: body.data.acknowledgedSkips,
+    });
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
+    const move = decideTransition(ctx.db, null, 'Inbox', parsed.data.status, ctx.config.load(), parsed.data.acknowledgedSkips);
+    if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
+    if (move.outcome === 'needs_acknowledgement') return reply.code(409).send(needsAcknowledgementBody(move));
+    try {
+      const item = createWorkItem(ctx.db, parsed.data);
+      recordSkips(ctx.db, item.id, move.skipped);
+      ctx.db.db.insert(links).values({
+        workItemId: item.id, repoPath: mr.repoPath, branch: mr.sourceBranch, worktreePath: null,
+        mrRef: JSON.stringify({ forge: mr.forge, number: mr.number, url: mr.url }), createdAt: Date.now(),
+      }).run();
+      forgetMergeRequest(ctx, mr.repoPath, mr.forge, mr.number);
+      ctx.hub.publish({ type: 'work-items' });
+      ctx.hub.publish({ type: 'inbox' });
+      return reply.code(201).send(item);
+    } catch (e) {
+      if (e instanceof DuplicateKeyError) return reply.code(409).send({ error: 'duplicate_key', message: e.message });
+      throw e;
+    }
   });
   app.post('/api/inbox/sync', async (_req, reply) => {
     await refreshMergeRequests();
