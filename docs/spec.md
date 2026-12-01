@@ -49,7 +49,11 @@ Scans the Projects Root for git repositories and worktrees (`git worktree list`)
 Create with a user-specified key (required, unique), title, optional Jira link, optional repos. Edit status, notes (Markdown), to-dos, optional spec path. List/board grouped by status. Detail page shows its Links with live badges.
 
 ### 6.4 Worktrees
-Create from a Work Item for a managed repo: `git fetch`, then `git worktree add ~/projects/.worktrees/<repo>/<key>-<slug> -b <prefix><key>-<slug> origin/<base>`. Attach an existing worktree manually. Delete a worktree (refuses if dirty/unpushed unless via Archive override). Badges: dirty, ahead/behind, unpushed.
+Create from a Work Item for a managed repo, in one of two modes. The folder is always `~/projects/.worktrees/<repo>/<key>-<slug>`, derived from the Work Item whatever the branch.
+- **New branch**: the branch name is a text box pre-filled with `<prefix><key>-<slug>`; the whole name is editable (prefix included) and validated with `git check-ref-format`. `git fetch`, then `git worktree add --no-track <path> -b <branch> origin/<base>`. The base is the Managed Repository's base branch and is not editable here.
+- **Existing branch**: a searchable dropdown (client-side, case-insensitive substring match) of the Repository's local and `origin/*` branches, de-duplicated by name. Selecting the Repository triggers a background `git fetch origin` (a failed fetch shows the stale list with a warning; a refresh button re-fetches). Branches checked out in any worktree (main checkout included) or already linked to this Work Item are shown disabled with a hint. A remote-only branch becomes a local branch tracking `origin/<name>`; an existing local branch is checked out untouched (never pulled or reset). Creation still fetches first.
+
+Attach an existing worktree manually. Delete a worktree (refuses if dirty/unpushed unless via Archive override). Badges: dirty, ahead/behind, unpushed.
 
 ### 6.5 Commits
 Per Worktree: changed-files list, per-file diff, stage/unstage per file and per hunk, commit with message, amend, commit log, commit diff.
