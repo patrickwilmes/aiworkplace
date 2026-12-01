@@ -67,13 +67,14 @@ A Repository the user has explicitly opted in to Work Item features (worktrees, 
 _Avoid_: Tracked repo, registered repo
 
 **Inbox**:
-The holding area for Tickets pulled from Jira and open Merge Requests found on the Forge that have not yet become part of a Work Item or been dismissed.
+The holding area for things the user must triage: Tickets pulled from Jira and Merge Requests discovered on a Forge, none of which belong to a Work Item yet. Each can become a Work Item or be dismissed.
 
 **Authored Merge Request**:
-An open Merge Request the user wrote: its author is the user, or any of its commits has an author email that is the user's (git `user.email` or Forge account email).
+An open Merge Request to which the user contributed, even with a single commit. Discovered from the Forge, not only those opened through this app.
 
 **Review Request**:
-An open Merge Request assigned to the user for review. It is someone else's work and never attaches to a Work Item automatically.
+An open Merge Request assigned to the user to review.
+_Avoid_: Reviewable MR
 
 **Pipeline**:
 The CI run attached to a Merge Request, shown read-only with its stages and jobs.
