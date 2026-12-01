@@ -11,13 +11,13 @@ export type Transition =
 
 export type BlockedTransition = Extract<Transition, { outcome: 'blocked' }>;
 
-/** The 409 response body for a blocked move. */
 export type NeedsAcknowledgement = Extract<Transition, { outcome: 'needs_acknowledgement' }>;
 
 /** The 409 response body for a jump that needs acknowledgement. */
 export const needsAcknowledgementBody = (m: NeedsAcknowledgement) =>
   ({ error: 'needs_acknowledgement', message: m.message, incomplete: m.incomplete });
 
+/** The 409 response body for a blocked move. */
 export const blockedBody = (m: BlockedTransition) =>
   ({ error: 'move_blocked', message: m.message, status: m.status, openItems: m.openItems });
 

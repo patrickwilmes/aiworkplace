@@ -387,8 +387,8 @@ export async function buildApp(opts: AppOptions) {
       skipped = move.skipped;
     }
     const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
-    if (item) recordSkips(ctx.db, item.id, skipped);
     if (!item) return reply.code(404).send(notFound);
+    recordSkips(ctx.db, item.id, skipped);
     ctx.hub.publish({ type: 'work-items' });
     return item;
   });
