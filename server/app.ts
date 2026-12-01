@@ -148,6 +148,16 @@ export async function buildApp(opts: AppOptions) {
   app.put('/api/settings', async (req, reply) => {
     const parsed = Settings.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_settings', message: z.prettifyError(parsed.error) });
+    if (!parsed.data.awaitingDeployEnabled) {
+      const stuck = listWorkItems(ctx.db).filter((i) => i.status === 'Awaiting Deploy');
+      if (stuck.length) {
+        return reply.code(409).send({
+          error: 'awaiting_deploy_occupied',
+          message: `Cannot turn off Awaiting Deploy while Work Items are in it: ${stuck.map((i) => i.key).join(', ')}. Move them first.`,
+          workItems: stuck.map((i) => ({ id: i.id, key: i.key, title: i.title })),
+        });
+      }
+    }
     ctx.config.save(parsed.data);
     ctx.hub.publish({ type: 'settings' });
     return settingsResponse();
@@ -317,6 +327,11 @@ export async function buildApp(opts: AppOptions) {
   };
   const notFound = { error: 'not_found', message: 'Work Item not found' };
 
+  const disabledStatus = (status: string | undefined) =>
+    status === 'Awaiting Deploy' && !ctx.config.load().awaitingDeployEnabled
+      ? { error: 'status_disabled', message: 'Awaiting Deploy is turned off in Settings' }
+      : null;
+
   app.get('/api/work-items', async () => listWorkItems(ctx.db));
   app.get('/api/work-items/:id', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));
@@ -325,6 +340,7 @@ export async function buildApp(opts: AppOptions) {
   app.post('/api/work-items', async (req, reply) => {
     const parsed = CreateWorkItemBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
+    if (disabledStatus(parsed.data.status)) return reply.code(400).send(disabledStatus(parsed.data.status));
     try {
       const item = createWorkItem(ctx.db, parsed.data);
       ctx.hub.publish({ type: 'work-items' });
@@ -337,6 +353,7 @@ export async function buildApp(opts: AppOptions) {
   app.patch('/api/work-items/:id', async (req, reply) => {
     const parsed = UpdateWorkItemBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
+    if (disabledStatus(parsed.data.status)) return reply.code(400).send(disabledStatus(parsed.data.status));
     const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
     if (!item) return reply.code(404).send(notFound);
     ctx.hub.publish({ type: 'work-items' });

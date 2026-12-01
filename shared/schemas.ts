@@ -35,6 +35,8 @@ export const Settings = z.object({
   launchClaude: ArgvTemplate,
   stalenessDays: z.number().int().min(1).max(365),
   pollIntervalMinutes: z.number().int().min(1).max(120),
+  /** Switches the optional Awaiting Deploy Status (after Testing) on or off. */
+  awaitingDeployEnabled: z.boolean(),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -115,11 +117,16 @@ export const WORK_ITEM_STATUSES = [
   'In progress',
   'In review',
   'Testing',
+  'Awaiting Deploy',
   'Done',
   'Archived',
 ] as const;
 export const WorkItemStatus = z.enum(WORK_ITEM_STATUSES);
 export type WorkItemStatus = z.infer<typeof WorkItemStatus>;
+
+/** Statuses in lifecycle order; Awaiting Deploy is present only while enabled. Archived is included last. */
+export const effectiveStatuses = (awaitingDeployEnabled: boolean): WorkItemStatus[] =>
+  WORK_ITEM_STATUSES.filter((s) => s !== 'Awaiting Deploy' || awaitingDeployEnabled);
 
 export const WorkItem = z.object({
   id: z.number().int(),

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { CreateWorkItemBody, WORK_ITEM_STATUSES, WorkItem, WorkItemList, type WorkItemStatus } from '@shared/schemas';
+import { CreateWorkItemBody, effectiveStatuses, SettingsResponse, WorkItem, WorkItemList, type WorkItemStatus } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,14 @@ function ago(ts: number) {
   return `${Math.round(m / 60 / 24)}d ago`;
 }
 
+/** Lifecycle Statuses as currently enabled in Settings (Archived last). */
+function useStatuses(): WorkItemStatus[] {
+  const { data } = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
+  return effectiveStatuses(data?.awaitingDeployEnabled ?? false);
+}
+
 function NewWorkItem() {
+  const statuses = useStatuses();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +66,7 @@ function NewWorkItem() {
       </Field>
       <Field label="Status">
         <Select name="status" defaultValue="Inbox">
-          {WORK_ITEM_STATUSES.filter((s) => s !== 'Archived').map((s) => <option key={s}>{s}</option>)}
+          {statuses.filter((s) => s !== 'Archived').map((s) => <option key={s}>{s}</option>)}
         </Select>
       </Field>
       <Field label="Jira key (optional)">
@@ -79,7 +86,8 @@ export function WorkItemsPage() {
     queryKey: ['work-items'],
     queryFn: () => apiGet('/api/work-items', WorkItemList),
   });
-  const grouped = new Map<WorkItemStatus, WorkItem[]>(WORK_ITEM_STATUSES.map((s) => [s, []]));
+  const statuses = useStatuses();
+  const grouped = new Map<WorkItemStatus, WorkItem[]>(statuses.map((s) => [s, []]));
   data?.forEach((i) => grouped.get(i.status)?.push(i));
 
   return (
@@ -98,7 +106,7 @@ export function WorkItemsPage() {
       )}
       {data && data.length > 0 && (
         <div className="space-y-5">
-          {WORK_ITEM_STATUSES.map((status) => {
+          {statuses.map((status) => {
             const items = grouped.get(status)!;
             if (!items.length) return null;
             return (
@@ -128,6 +136,7 @@ export function WorkItemsPage() {
 }
 
 export function WorkItemDetailPage({ id }: { id: string }) {
+  const statuses = useStatuses();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
@@ -175,7 +184,7 @@ export function WorkItemDetailPage({ id }: { id: string }) {
         <Field label="Title"><Input name="title" defaultValue={data.title} required /></Field>
         <Field label="Status" hint="Changed by you only; suggestions arrive later.">
           <Select name="status" defaultValue={data.status}>
-            {WORK_ITEM_STATUSES.filter((s) => s !== 'Archived' || data.status === 'Archived').map((s) => <option key={s}>{s}</option>)}
+            {statuses.filter((s) => s !== 'Archived' || data.status === 'Archived').map((s) => <option key={s}>{s}</option>)}
           </Select>
         </Field>
         <Field label="Jira key" hint={data.jiraStatus ? `Jira status: ${data.jiraStatus} (read-only, from the last sync)` : undefined}>
