@@ -340,7 +340,8 @@ export async function buildApp(opts: AppOptions) {
   app.post('/api/work-items', async (req, reply) => {
     const parsed = CreateWorkItemBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
-    if (disabledStatus(parsed.data.status)) return reply.code(400).send(disabledStatus(parsed.data.status));
+    const disabled = disabledStatus(parsed.data.status);
+    if (disabled) return reply.code(400).send(disabled);
     try {
       const item = createWorkItem(ctx.db, parsed.data);
       ctx.hub.publish({ type: 'work-items' });
@@ -353,7 +354,8 @@ export async function buildApp(opts: AppOptions) {
   app.patch('/api/work-items/:id', async (req, reply) => {
     const parsed = UpdateWorkItemBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
-    if (disabledStatus(parsed.data.status)) return reply.code(400).send(disabledStatus(parsed.data.status));
+    const disabled = disabledStatus(parsed.data.status);
+    if (disabled) return reply.code(400).send(disabled);
     const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
     if (!item) return reply.code(404).send(notFound);
     ctx.hub.publish({ type: 'work-items' });
