@@ -41,7 +41,7 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
     const parsed = CreateWorktreeBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_request', message: z.prettifyError(parsed.error) });
     try {
-      await createWorktree(ctx.db, ctx.runner, item, parsed.data.repoPath, ctx.config.load().projectsRoot);
+      await createWorktree(ctx.db, ctx.runner, item, parsed.data.repoPath, ctx.config.load().projectsRoot, parsed.data.branch);
     } catch (e) {
       return fail(reply, e);
     }
