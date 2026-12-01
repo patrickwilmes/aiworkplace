@@ -11,7 +11,7 @@ import {
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
-import { addReference, listReferences } from './references.ts';
+import { addReference, deleteReference, listReferences } from './references.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
   clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
@@ -393,6 +393,12 @@ export async function buildApp(opts: AppOptions) {
     if (!ref) return reply.code(409).send({ error: 'duplicate_reference', field: 'url', message: 'This URL is already a Reference on this Work Item' });
     ctx.hub.publish({ type: 'work-items' });
     return reply.code(201).send(ref);
+  });
+  app.delete('/api/references/:referenceId', async (req, reply) => {
+    const id = Number((req.params as { referenceId: string }).referenceId);
+    if (!deleteReference(ctx.db, id)) return reply.code(404).send({ error: 'not_found', message: 'Reference not found' });
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
   });
   app.post('/api/work-items/:id/open-spec', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));
