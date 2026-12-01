@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { CreateWorkItemBody, effectiveStatuses, SettingsResponse, WorkItem, WorkItemList, type WorkItemStatus } from '@shared/schemas';
-import { apiGet, apiSend } from '@/lib/api';
+import { apiGet, apiSend, changeStatus } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -145,7 +145,7 @@ export function WorkItemDetailPage({ id }: { id: string }) {
     queryFn: () => apiGet(`/api/work-items/${id}`, WorkItem),
   });
   const save = useMutation({
-    mutationFn: (patch: Record<string, unknown>) => apiSend('PATCH', `/api/work-items/${id}`, patch, WorkItem),
+    mutationFn: (patch: Record<string, unknown>) => changeStatus(`/api/work-items/${id}`, patch, WorkItem),
     onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
     onError: (e) => setError(e.message),
   });

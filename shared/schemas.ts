@@ -163,11 +163,15 @@ const OptionalJiraKey = z
 /** `Archived` is reached only through the Archive flow, never by picking it. */
 const SettableStatus = WorkItemStatus.refine((s) => s !== 'Archived', 'Use the Archive action to archive a Work Item');
 
+/** The Statuses whose incomplete checklists the user acknowledges skipping with a forward jump. */
+const AcknowledgedSkips = z.array(WorkItemStatus).max(16).default([]);
+
 export const CreateWorkItemBody = z.object({
   key: Key,
   title: Title,
   status: SettableStatus.default('Inbox'),
   jiraKey: OptionalJiraKey,
+  acknowledgedSkips: AcknowledgedSkips,
 });
 export type CreateWorkItemBody = z.infer<typeof CreateWorkItemBody>;
 
@@ -176,6 +180,7 @@ export const UpdateWorkItemBody = z
     title: Title,
     status: SettableStatus,
     jiraKey: OptionalJiraKey,
+    acknowledgedSkips: AcknowledgedSkips,
     notesMd: z.string().max(200_000),
     specPath: z
       .string()
@@ -729,6 +734,8 @@ export const ChecklistSection = z.object({
   /** past and current Statuses are tickable; future ones are locked. */
   state: z.enum(['past', 'current', 'future']),
   items: z.array(z.object({ id: z.string(), text: z.string(), ticked: z.boolean() })),
+  /** Acknowledged-skipped with at least one unticked item. */
+  skipped: z.boolean(),
 });
 export type ChecklistSection = z.infer<typeof ChecklistSection>;
 export const ChecklistSectionList = z.array(ChecklistSection);

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { ApiError } from '@shared/schemas';
+import { ApiError, WORK_ITEM_STATUSES } from '@shared/schemas';
 
 export class ApiRequestError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -31,4 +31,18 @@ export async function apiSend(method: Method, path: string, body: unknown, schem
   if (!res.ok) return fail(path, res);
   if (!schema || res.status === 204) return undefined;
   return schema.parse(await res.json());
+}
+
+/**
+ * Changes a Work Item's Status. A forward jump over incomplete checklists is refused by the server with the
+ * list of Statuses; the user must confirm skipping them on purpose before the request is repeated.
+ */
+export async function changeStatus<S extends z.ZodType>(path: string, body: Record<string, unknown>, schema: S): Promise<z.infer<S>> {
+  try {
+    return await apiSend('PATCH', path, body, schema);
+  } catch (e) {
+    if (!(e instanceof ApiRequestError) || e.code !== 'needs_acknowledgement') throw e;
+    if (!window.confirm(`${e.message}\n\nSkip them on purpose?`)) throw new Error('Move cancelled', { cause: e });
+    return apiSend('PATCH', path, { ...body, acknowledgedSkips: WORK_ITEM_STATUSES }, schema);
+  }
 }

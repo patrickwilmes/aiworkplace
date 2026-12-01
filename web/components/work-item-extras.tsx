@@ -200,6 +200,7 @@ export function StatusChecklists({ workItemId }: { workItemId: number }) {
     onError: (e) => setErr(e.message),
   });
   const sections = data.filter((s) => s.items.length > 0);
+  const skippedSections = data.filter((s) => s.skipped);
   if (!error && sections.length === 0) return null;
   return (
     <section aria-label="Status checklists" className="space-y-3">
@@ -228,6 +229,18 @@ export function StatusChecklists({ workItemId }: { workItemId: number }) {
           </ul>
         </div>
       ))}
+      {skippedSections.length > 0 && (
+        <div aria-label="Skipped Statuses" className="rounded-[var(--radius)] border border-border px-3 py-2 text-sm">
+          <h3 className="mb-1 text-xs font-medium">Skipped Statuses</h3>
+          <ul>
+            {skippedSections.map((s) => (
+              <li key={s.status}>
+                Skipped: {s.status} ({s.items.filter((i) => !i.ticked).length} open): {s.items.filter((i) => !i.ticked).map((i) => i.text).join('; ')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

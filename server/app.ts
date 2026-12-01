@@ -6,12 +6,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
+  UpdateWorkItemBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, type WorkItemStatus, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
-import { applyTemplate, checklistSections, pruneTicks, setTick } from './checklists.ts';
+import { applyTemplate, checklistSections, pruneTicks, recordSkips, setTick } from './checklists.ts';
 import { addReference, deleteReference, listReferences } from './references.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
@@ -24,7 +24,7 @@ import { MrViewService } from './mrService.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
-import { blockedBody, decideTransition } from './transitions.ts';
+import { blockedBody, decideTransition, needsAcknowledgementBody } from './transitions.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
@@ -359,10 +359,12 @@ export async function buildApp(opts: AppOptions) {
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
     const disabled = disabledStatus(parsed.data.status);
     if (disabled) return reply.code(400).send(disabled);
-    const move = decideTransition(ctx.db, null, 'Inbox', parsed.data.status, ctx.config.load());
+    const move = decideTransition(ctx.db, null, 'Inbox', parsed.data.status, ctx.config.load(), parsed.data.acknowledgedSkips);
     if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
+    if (move.outcome === 'needs_acknowledgement') return reply.code(409).send(needsAcknowledgementBody(move));
     try {
       const item = createWorkItem(ctx.db, parsed.data);
+      recordSkips(ctx.db, item.id, move.skipped);
       ctx.hub.publish({ type: 'work-items' });
       return reply.code(201).send(item);
     } catch (e) {
@@ -377,11 +379,15 @@ export async function buildApp(opts: AppOptions) {
     if (disabled) return reply.code(400).send(disabled);
     const before = getWorkItem(ctx.db, idOf(req));
     if (!before) return reply.code(404).send(notFound);
+    let skipped: WorkItemStatus[] = [];
     if (parsed.data.status !== undefined) {
-      const move = decideTransition(ctx.db, before.id, before.status, parsed.data.status, ctx.config.load());
+      const move = decideTransition(ctx.db, before.id, before.status, parsed.data.status, ctx.config.load(), parsed.data.acknowledgedSkips ?? []);
       if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
+      if (move.outcome === 'needs_acknowledgement') return reply.code(409).send(needsAcknowledgementBody(move));
+      skipped = move.skipped;
     }
     const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
+    if (item) recordSkips(ctx.db, item.id, skipped);
     if (!item) return reply.code(404).send(notFound);
     ctx.hub.publish({ type: 'work-items' });
     return item;

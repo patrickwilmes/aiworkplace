@@ -2,7 +2,7 @@ import { and, eq, notInArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { effectiveStatuses, type ChecklistSection, type ChecklistTemplateBody, type Settings, type WorkItemStatus } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
-import { checklistTicks } from './db/schema.ts';
+import { checklistTicks, skipAcknowledgements } from './db/schema.ts';
 
 type Template = Settings['checklists'];
 
@@ -28,13 +28,18 @@ export function pruneTicks({ db }: Db, checklists: Template): void {
 /** Every effective Status except Archived, with its live template and this Work Item's ticks. */
 export function checklistSections(d: Db, workItemId: number, current: WorkItemStatus, settings: Settings): ChecklistSection[] {
   const ticked = new Set(d.db.select().from(checklistTicks).where(eq(checklistTicks.workItemId, workItemId)).all().map((t) => t.itemId));
+  const acked = new Set(d.db.select().from(skipAcknowledgements).where(eq(skipAcknowledgements.workItemId, workItemId)).all().map((a) => a.status));
   const order = effectiveStatuses(settings.awaitingDeployEnabled);
   const at = order.indexOf(current);
-  return order.filter((s) => s !== 'Archived').map((status, i) => ({
-    status,
-    state: current === 'Archived' || i < at ? 'past' : i === at ? 'current' : 'future',
-    items: (settings.checklists[status] ?? []).map((it) => ({ id: it.id, text: it.text, ticked: ticked.has(it.id) })),
-  }));
+  return order.filter((s) => s !== 'Archived').map((status, i) => {
+    const items = (settings.checklists[status] ?? []).map((it) => ({ id: it.id, text: it.text, ticked: ticked.has(it.id) }));
+    return {
+      status,
+      state: current === 'Archived' || i < at ? 'past' : i === at ? 'current' : 'future',
+      items,
+      skipped: acked.has(status) && items.some((it) => !it.ticked),
+    };
+  });
 }
 
 export type TickResult = 'ok' | 'not_found' | 'locked';
@@ -46,4 +51,12 @@ export function setTick(d: Db, workItemId: number, current: WorkItemStatus, sett
   if (value) d.db.insert(checklistTicks).values({ workItemId, itemId, tickedAt: now }).onConflictDoNothing().run();
   else d.db.delete(checklistTicks).where(and(eq(checklistTicks.workItemId, workItemId), eq(checklistTicks.itemId, itemId))).run();
   return 'ok';
+}
+
+/** Stores that the user chose to skip these Statuses' incomplete checklists. */
+export function recordSkips({ db }: Db, workItemId: number, statuses: WorkItemStatus[], now = Date.now()): void {
+  for (const status of statuses) {
+    db.insert(skipAcknowledgements).values({ workItemId, status, acknowledgedAt: now })
+      .onConflictDoUpdate({ target: [skipAcknowledgements.workItemId, skipAcknowledgements.status], set: { acknowledgedAt: now } }).run();
+  }
 }

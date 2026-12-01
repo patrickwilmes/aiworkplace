@@ -16,7 +16,7 @@ const create = async (app: App, status = 'Inbox') =>
   (await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key: `K-${Math.random()}`, title: 't', status } })).json();
 const sections = async (app: App, id: number) =>
   (await app.inject({ method: 'GET', url: `/api/work-items/${id}/checklists`, headers: HOST })).json() as
-    { status: string; state: string; items: { id: string; text: string; ticked: boolean }[] }[];
+    { status: string; state: string; skipped: boolean; items: { id: string; text: string; ticked: boolean }[] }[];
 const tick = (app: App, id: number, itemId: string, ticked = true) =>
   app.inject({ method: 'PUT', url: `/api/work-items/${id}/checklist-items/${itemId}`, headers: HOST, payload: { ticked } });
 const items = (s: Awaited<ReturnType<typeof sections>>, status: string) => s.find((x) => x.status === status)!.items;
@@ -182,5 +182,64 @@ describe('transition rules: one-step moves and Archive', () => {
     expect(post.json().error).toBe('move_blocked');
     await tick(app, wi.id, items(await sections(app, wi.id), 'Done')[0]!.id);
     expect((await plan(wi.id)).statusCode).toBe(200);
+  });
+});
+
+describe('acknowledged jumps and Skipped Statuses', () => {
+  const move = (app: App, id: number, status: string, acknowledgedSkips?: string[]) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status, acknowledgedSkips } });
+  const skipped = async (app: App, id: number) => (await sections(app, id)).filter((s) => s.skipped).map((s) => s.status);
+
+  it('refuses a jump with incomplete checklists, listing them per Status', async () => {
+    const app = await boot();
+    await setList(app, 'Inbox', [{ text: 'a' }]);
+    await setList(app, 'Specifying', [{ text: 'b' }, { text: 'c' }]);
+    const wi = await create(app);
+    const res = await move(app, wi.id, 'In progress');
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      error: 'needs_acknowledgement',
+      incomplete: [{ status: 'Inbox', openItems: ['a'] }, { status: 'Specifying', openItems: ['b', 'c'] }],
+    });
+    expect((await move(app, wi.id, 'In progress', ['Inbox'])).statusCode).toBe(409);
+  });
+
+  it('goes through with acknowledgement and shows Skipped Statuses until ticked', async () => {
+    const app = await boot();
+    await setList(app, 'Inbox', [{ text: 'a' }]);
+    await setList(app, 'Specifying', [{ text: 'b' }]);
+    const wi = await create(app);
+    const res = await move(app, wi.id, 'In progress', ['Inbox', 'Specifying']);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('In progress');
+    expect(await skipped(app, wi.id)).toEqual(['Inbox', 'Specifying']);
+    await tick(app, wi.id, items(await sections(app, wi.id), 'Inbox')[0]!.id);
+    expect(await skipped(app, wi.id)).toEqual(['Specifying']);
+    await tick(app, wi.id, items(await sections(app, wi.id), 'Specifying')[0]!.id);
+    expect(await skipped(app, wi.id)).toEqual([]);
+  });
+
+  it('lets a clean jump through without acknowledgement and marks nothing', async () => {
+    const app = await boot();
+    await setList(app, 'Specifying', [{ text: 'b' }]);
+    const wi = await create(app);
+    expect((await move(app, wi.id, 'Ready')).statusCode).toBe(409);
+    await setList(app, 'Specifying', []);
+    expect((await move(app, wi.id, 'In progress')).statusCode).toBe(200);
+    expect(await skipped(app, wi.id)).toEqual([]);
+  });
+
+  it('applies the same rule when creating directly in a later Status', async () => {
+    const app = await boot();
+    await setList(app, 'Inbox', [{ text: 'a' }]);
+    const mk = (extra: object) => app.inject({
+      method: 'POST', url: '/api/work-items', headers: HOST, payload: { key: `N-${Math.random()}`, title: 't', status: 'In progress', ...extra },
+    });
+    const refused = await mk({});
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().incomplete).toEqual([{ status: 'Inbox', openItems: ['a'] }]);
+    const ok = await mk({ acknowledgedSkips: ['Inbox'] });
+    expect(ok.statusCode).toBe(201);
+    expect(await skipped(app, ok.json().id)).toEqual(['Inbox']);
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DerivedStatus, WorkItem } from '@shared/schemas';
-import { apiGet, apiSend } from '@/lib/api';
+import { apiGet, changeStatus } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -23,7 +23,7 @@ export function DerivedStatusBar({ item }: { item: WorkItem }) {
     enabled: item.status !== 'Archived',
   });
   const apply = useMutation({
-    mutationFn: (to: string) => apiSend('PATCH', `/api/work-items/${item.id}`, { status: to }, WorkItem),
+    mutationFn: (to: string) => changeStatus(`/api/work-items/${item.id}`, { status: to }, WorkItem),
     onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
     onError: (e) => setError(e.message),
   });
