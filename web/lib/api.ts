@@ -1,16 +1,23 @@
 import type { z } from 'zod';
 import { ApiError, WORK_ITEM_STATUSES } from '@shared/schemas';
+import { confirmDialog } from '@/lib/confirm';
 
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly incomplete?: { status: string; openItems: string[] }[],
+  ) {
     super(message);
   }
 }
 
 async function fail(path: string, res: Response): Promise<never> {
   const parsed = ApiError.safeParse(await res.json().catch(() => null));
-  const message = parsed.success ? (parsed.data.message ?? parsed.data.error) : `${path} failed: ${res.status}`;
-  throw new ApiRequestError(message, res.status, parsed.success ? parsed.data.error : undefined);
+  if (!parsed.success) throw new ApiRequestError(`${path} failed: ${res.status}`, res.status);
+  const { error, message, incomplete } = parsed.data;
+  throw new ApiRequestError(message ?? error, res.status, error, incomplete);
 }
 
 export async function apiGet<S extends z.ZodType>(path: string, schema: S): Promise<z.infer<S>> {
@@ -42,7 +49,14 @@ export async function changeStatus<S extends z.ZodType>(path: string, body: Reco
     return await apiSend('PATCH', path, body, schema);
   } catch (e) {
     if (!(e instanceof ApiRequestError) || e.code !== 'needs_acknowledgement') throw e;
-    if (!window.confirm(`${e.message}\n\nSkip them on purpose?`)) throw new Error('Move cancelled', { cause: e });
+    const ok = await confirmDialog({
+      title: 'Skip incomplete checklists?',
+      message: e.incomplete?.length ? 'These Statuses still have open Checklist Items:' : e.message,
+      groups: e.incomplete?.map((c) => ({ heading: c.status, items: c.openItems })),
+      confirmLabel: 'Skip on purpose',
+      destructive: true,
+    });
+    if (!ok) throw new Error('Move cancelled', { cause: e });
     return apiSend('PATCH', path, { ...body, acknowledgedSkips: WORK_ITEM_STATUSES }, schema);
   }
 }

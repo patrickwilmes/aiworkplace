@@ -5,6 +5,7 @@ import {
   FEEDBACK_DESCRIPTION_MAX, FEEDBACK_TITLE_MAX, FeedbackBody, FeedbackResponse, FeedbackStatus,
 } from '@shared/schemas';
 import { apiGet, apiSend, ApiRequestError } from '@/lib/api';
+import { confirmDialog } from '@/lib/confirm';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 
@@ -52,8 +53,8 @@ function FeedbackDialog({ onClose, onFiled }: { onClose: () => void; onFiled: (r
     onSuccess: (r) => { onFiled(r); onClose(); },
   });
 
-  const requestClose = () => {
-    if (dirty && !window.confirm('Discard your unsaved feedback?')) return;
+  const requestClose = async () => {
+    if (dirty && !(await confirmDialog({ title: 'Discard your unsaved feedback?', confirmLabel: 'Discard', destructive: true }))) return;
     ref.current?.close();
   };
 
@@ -69,7 +70,7 @@ function FeedbackDialog({ onClose, onFiled }: { onClose: () => void; onFiled: (r
       ref={ref}
       aria-labelledby="feedback-heading"
       onClose={onClose}
-      onCancel={(e) => { e.preventDefault(); requestClose(); }}
+      onCancel={(e) => { e.preventDefault(); void requestClose(); }}
       className="m-auto w-full max-w-lg rounded-[var(--radius)] border border-border bg-background p-0 text-foreground backdrop:bg-black/40"
     >
       <form aria-label="Send feedback" onSubmit={submit} noValidate className="space-y-4 p-4">
@@ -114,7 +115,7 @@ function FeedbackDialog({ onClose, onFiled }: { onClose: () => void; onFiled: (r
         <p className="text-xs text-muted-foreground">Do not paste client data. This is filed as a GitHub issue.</p>
         {send.error && <p role="alert" className="text-sm text-destructive">{failureMessage(send.error)}</p>}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={requestClose}>Cancel</Button>
+          <Button variant="outline" onClick={() => void requestClose()}>Cancel</Button>
           <Button type="submit" disabled={send.isPending}>{send.isPending ? 'Sending…' : 'Send'}</Button>
         </div>
       </form>
