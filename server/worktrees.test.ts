@@ -376,7 +376,7 @@ describe('existing branches', () => {
 
     const res = await branches(call, wi.id, f.repo);
     expect(res.statusCode).toBe(200);
-    const list = (res.json() as { branches: BranchRow[] }).branches as { name: string; local: boolean; remote: boolean; disabled: boolean; reason: string | null }[];
+    const list = (res.json() as { branches: BranchRow[] }).branches;
     const by = Object.fromEntries(list.map((b) => [b.name, b]));
     expect(list.map((b) => b.name)).toEqual([...new Set(list.map((b) => b.name))]);
     expect(by['HEAD']).toBeUndefined();
