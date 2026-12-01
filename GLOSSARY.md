@@ -16,6 +16,29 @@ _Avoid_: Issue (reserved for forge issues), story
 A web address the user attaches to a Work Item, with a required title, to keep related material (docs, designs, threads) one click away. It is added and removed by hand, never derived from the Ticket or Merge Requests, and survives Archive.
 _Avoid_: Link (reserved for a Work Item's branch/Worktree/Merge Request tuple), bookmark, attachment
 
+**Status**:
+Where a Work Item stands in its lifecycle: Inbox, Specifying, Ready, In progress, In review, Testing, Awaiting Deploy (optional), Done, Archived. Set by the user; the app may only suggest a change.
+_Avoid_: State, stage, phase
+
+**Testing**:
+The Status after In review, in which the reviewed change is verified before it can be considered finished.
+
+**Awaiting Deploy**:
+The optional Status after Testing, meaning tested and cleared but not yet running in production. The user can turn it on or off; while off, a Work Item goes from Testing straight to Done.
+_Avoid_: Prod deployment pending, ready for prod
+
+**Status Checklist**:
+The user-defined list of Checklist Items for one Status, applying to every Work Item in that Status. It exists so a required step is never forgotten before the Work Item moves on. Distinct from a to-do.
+_Avoid_: Definition of done, gate
+
+**Checklist Item**:
+One required step in a Status Checklist, which the user ticks off per Work Item.
+_Avoid_: Task, to-do (a to-do is a free-form, per-Work-Item task not tied to any Status)
+
+**Skipped Status**:
+A Status a Work Item moved past in a forward jump of two or more while its Status Checklist still had unticked Checklist Items, after the user acknowledged skipping it on purpose. It stays marked while any of those items remain unticked.
+_Avoid_: Bypassed, overridden
+
 **Projects Root**:
 The folder (e.g. `~/projects`) scanned for git repositories and their worktrees.
 _Avoid_: Workspace
