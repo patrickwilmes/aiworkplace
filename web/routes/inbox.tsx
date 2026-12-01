@@ -64,7 +64,9 @@ function MergeRequestRow({ mr }: { mr: InboxMergeRequest }) {
       <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline">{mr.repoName} !{mr.number}</a>
       <span className="min-w-0 flex-1 truncate">{mr.title}</span>
       {mr.draft && <Badge variant="outline">Draft</Badge>}
-      <Badge variant="outline" title={mr.sourceBranch}>{mr.kind === 'authored' ? 'Authored' : `Review Request from ${mr.author}`}</Badge>
+      {mr.kind === 'authored'
+        ? <Badge variant="outline" title={mr.sourceBranch}>Authored</Badge>
+        : <Badge variant="default" title={mr.sourceBranch}>Review Request from {mr.author} (not your work)</Badge>}
     </li>
   );
 }

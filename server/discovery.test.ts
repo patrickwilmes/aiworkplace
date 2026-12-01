@@ -73,6 +73,28 @@ describe('Inbox Merge Request discovery', () => {
     expect((await refresh()).mergeRequests.map((m: { number: number }) => m.number)).toEqual([2]);
   });
 
+  it('lists MRs assigned to the user as Review Requests, on GitLab and GitHub', async () => {
+    for (const kind of ['gitlab', 'github'] as const) {
+      const { forge, refresh } = await boot(kind);
+      forge.open.mergeRequests = [mr(7, { authorLogin: 'colleague', assigneeLogins: ['me'] }), mr(8, { authorLogin: 'colleague' })];
+      const res = await refresh();
+      expect(res.mergeRequests).toHaveLength(1);
+      expect(res.mergeRequests[0]).toMatchObject({ number: 7, kind: 'review-request', author: 'colleague', forge: kind });
+      await close?.();
+    }
+  });
+
+  it('keeps a Review Request in the Inbox even when its Jira key belongs to an existing Work Item', async () => {
+    const { t, forge, refresh } = await boot();
+    const { db } = t.app.ctx.db;
+    db.insert(workItems).values({ key: 'W-1', title: 't', jiraKey: 'ABC-12', status: 'In progress', createdAt: 1, updatedAt: 1, lastActivityAt: 1 } as never).run();
+    forge.open.mergeRequests = [mr(9, { authorLogin: 'colleague', assigneeLogins: ['me'], sourceBranch: 'feature/ABC-12-thing' })];
+    const res = await refresh();
+    expect(res.mergeRequests).toHaveLength(1);
+    expect(res.mergeRequests[0]).toMatchObject({ number: 9, kind: 'review-request' });
+    expect(db.select().from(links).all()).toEqual([]);
+  });
+
   it('works through the GitHub CLI too', async () => {
     const { forge, refresh } = await boot('github');
     forge.open.mergeRequests = [mr(5, { authorLogin: 'me', url: 'https://github.com/me/app/pull/5' })];
