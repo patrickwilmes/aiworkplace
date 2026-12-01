@@ -324,6 +324,48 @@ test('adds, validates and removes a Reference on a Work Item', async ({ page }) 
   await expect(section.getByText('No References yet')).toBeVisible();
 });
 
+test('shows checklist progress on the card, blocks a one-step move, and marks an acknowledged jump', async ({ page, request }) => {
+  const put = (status: string, items: { text: string }[]) => request.put(`/api/settings/checklists/${status}`, { data: { items } });
+  expect((await put('Inbox', [{ text: 'Triage it' }])).ok()).toBe(true);
+  expect((await put('Specifying', [{ text: 'Write the spec' }])).ok()).toBe(true);
+
+  await page.goto('/');
+  await page.keyboard.press('n');
+  const form = page.getByRole('form', { name: 'New Work Item' });
+  await form.getByLabel('Key', { exact: true }).fill('E2E-3');
+  await form.getByLabel('Title').fill('Checklist test');
+  await form.getByRole('button', { name: 'Create' }).click();
+  const card = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: /^E2E-3 Checklist test/ }) });
+  await expect(card.locator('[data-status="Inbox"]')).toHaveAttribute('title', 'Inbox: 0/1');
+  await page.getByRole('link', { name: /^E2E-3 Checklist test/ }).click();
+
+  // a one-step move with an unticked item is blocked, and nothing changes
+  const status = page.getByLabel('Status', { exact: true });
+  await status.selectOption('Specifying');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Triage it' })).toBeVisible();
+
+  // ticking fills the strip on the card
+  await page.getByRole('checkbox', { name: 'Inbox: Triage it' }).check();
+  await page.getByRole('link', { name: '← All Work Items' }).click();
+  await expect(card.locator('[data-status="Inbox"]')).toHaveAttribute('title', 'Inbox: 1/1');
+
+  // a jump over an incomplete checklist goes through only once acknowledged, and leaves a marker
+  await page.getByRole('link', { name: /^E2E-3 Checklist test/ }).click();
+  await page.getByLabel('Status', { exact: true }).selectOption('Ready');
+  page.once('dialog', (d) => {
+    expect(d.message()).toContain('Specifying');
+    void d.accept();
+  });
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('Ready');
+  await page.getByRole('link', { name: '← All Work Items' }).click();
+  await expect(card.getByText('Skipped: Specifying (1 open)')).toBeVisible();
+
+  await put('Inbox', []);
+  await put('Specifying', []);
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
