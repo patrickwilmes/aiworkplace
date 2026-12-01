@@ -83,8 +83,10 @@ export async function createWorktree(
   if (fmt.exitCode !== 0) throw new WorktreeError('invalid_branch', `"${branch}" is not a valid branch name. Nothing was created.`);
 
   if (fs.existsSync(wtPath)) throw new WorktreeError('path_exists', `A file or folder already exists at ${wtPath}. Nothing was changed.`, 409);
-  const exists = existingBranch ? null : await git(runner, repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
-  if (exists && exists.exitCode === 0) throw new WorktreeError('branch_exists', `The branch "${branch}" already exists in this Repository. Attach its worktree instead, or choose another key. Nothing was changed.`, 409);
+  if (!existingBranch) {
+    const exists = await git(runner, repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (exists.exitCode === 0) throw new WorktreeError('branch_exists', `The branch "${branch}" already exists in this Repository. Attach its worktree instead, or choose another key. Nothing was changed.`, 409);
+  }
   assertLinkFree(d, item.id, repoPath, branch, wtPath);
 
   const base = existingBranch ? null : await resolveBase(runner, repoPath, managed);
