@@ -254,9 +254,10 @@ describe('backward-move resets', () => {
     const app = await boot();
     for (const s of ['Inbox', 'Specifying', 'Ready', 'In progress']) await setList(app, s, [{ text: s }]);
     const wi = await create(app);
+    const next: Record<string, string> = { Inbox: 'Specifying', Specifying: 'Ready', Ready: 'In progress' };
     for (const s of ['Inbox', 'Specifying', 'Ready']) {
       await tick(app, wi.id, items(await sections(app, wi.id), s)[0]!.id);
-      expect((await move(app, wi.id, (({ Inbox: 'Specifying', Specifying: 'Ready', Ready: 'In progress' }) as Record<string, string>)[s]!)).statusCode).toBe(200);
+      expect((await move(app, wi.id, next[s]!)).statusCode).toBe(200);
     }
     await tick(app, wi.id, items(await sections(app, wi.id), 'In progress')[0]!.id);
     expect(await ticked(app, wi.id)).toEqual(['Inbox', 'Specifying', 'Ready', 'In progress']);

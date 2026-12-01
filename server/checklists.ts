@@ -64,8 +64,10 @@ export function recordSkips({ db }: Db, workItemId: number, statuses: WorkItemSt
 /** A backward move wipes ticks and skip acknowledgements from the landing Status through the Status left. */
 export function resetForBackwardMove({ db }: Db, workItemId: number, from: WorkItemStatus, to: WorkItemStatus, settings: Settings): void {
   const order = effectiveStatuses(settings.awaitingDeployEnabled);
-  if (order.indexOf(to) >= order.indexOf(from)) return;
-  const range = order.slice(order.indexOf(to), order.indexOf(from) + 1);
+  const toIndex = order.indexOf(to);
+  const fromIndex = order.indexOf(from);
+  if (toIndex >= fromIndex) return;
+  const range = order.slice(toIndex, fromIndex + 1);
   const itemIds = range.flatMap((s) => (settings.checklists[s] ?? []).map((i) => i.id));
   if (itemIds.length) db.delete(checklistTicks).where(and(eq(checklistTicks.workItemId, workItemId), inArray(checklistTicks.itemId, itemIds))).run();
   db.delete(skipAcknowledgements).where(and(eq(skipAcknowledgements.workItemId, workItemId), inArray(skipAcknowledgements.status, range))).run();
