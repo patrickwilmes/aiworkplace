@@ -24,6 +24,7 @@ import { MrViewService } from './mrService.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
+import { blockedBody, decideTransition } from './transitions.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
@@ -358,6 +359,8 @@ export async function buildApp(opts: AppOptions) {
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
     const disabled = disabledStatus(parsed.data.status);
     if (disabled) return reply.code(400).send(disabled);
+    const move = decideTransition(ctx.db, null, 'Inbox', parsed.data.status, ctx.config.load());
+    if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
     try {
       const item = createWorkItem(ctx.db, parsed.data);
       ctx.hub.publish({ type: 'work-items' });
@@ -372,6 +375,12 @@ export async function buildApp(opts: AppOptions) {
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_work_item', message: z.prettifyError(parsed.error) });
     const disabled = disabledStatus(parsed.data.status);
     if (disabled) return reply.code(400).send(disabled);
+    const before = getWorkItem(ctx.db, idOf(req));
+    if (!before) return reply.code(404).send(notFound);
+    if (parsed.data.status !== undefined) {
+      const move = decideTransition(ctx.db, before.id, before.status, parsed.data.status, ctx.config.load());
+      if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));
+    }
     const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
     if (!item) return reply.code(404).send(notFound);
     ctx.hub.publish({ type: 'work-items' });

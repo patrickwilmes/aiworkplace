@@ -6,6 +6,11 @@ import { bootLinked, cleanupFixtures, fixture, git, rm, type Fixture } from './g
 
 afterAll(cleanupFixtures);
 
+async function bootDone(...args: Parameters<typeof bootLinked>) {
+  const t = await bootLinked(...args);
+  await t.call('PATCH', `/api/work-items/${t.wi.id}`, { status: 'Done' });
+  return t;
+}
 type Booted = Awaited<ReturnType<typeof bootLinked>>;
 
 /** A worktree with every kind of uncommitted state: staged, unstaged, untracked text and binary, plus ignored files. */
@@ -35,7 +40,7 @@ describe('archive plan (the confirmation screen)', () => {
     const f = await fixture();
     await git(f.wt, 'commit', '-q', '--allow-empty', '-m', 'local work');
     await dirty(f);
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const plan = await planOf(t);
     expect(plan.workItemKey).toBe('K-1');
     expect(plan.archiveDir).toBe(path.join(t.archiveRoot, 'K-1'));
@@ -56,7 +61,7 @@ describe('archive plan (the confirmation screen)', () => {
 
   it('is stable until something changes, then the plan hash changes', async () => {
     const f = await fixture();
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const a = await planOf(t);
     expect((await planOf(t)).planHash).toBe(a.planHash);
     fs.writeFileSync(path.join(f.wt, 'new.txt'), 'x');
@@ -69,13 +74,13 @@ describe('archive: confirmation and refusals leave everything untouched', () => 
   const untouched = async (f: Fixture, t: Booted) => {
     expect(fs.existsSync(f.wt)).toBe(true);
     expect(fs.existsSync(t.archiveRoot) ? fs.readdirSync(t.archiveRoot) : []).toEqual([]);
-    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Inbox');
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Done');
   };
 
   it('requires an explicit confirm and the plan hash', async () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const plan = await planOf(t);
     for (const body of [{}, { planHash: plan.planHash }, { confirm: false, planHash: plan.planHash }, { confirm: 'yes', planHash: plan.planHash }, { confirm: true }]) {
       const res = await t.call('POST', `/api/work-items/${t.wi.id}/archive`, body);
@@ -89,7 +94,7 @@ describe('archive: confirmation and refusals leave everything untouched', () => 
   it('refuses when the state changed since the plan was shown', async () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const plan = await planOf(t);
     fs.writeFileSync(path.join(f.wt, 'late-edit.txt'), 'oops'); // user keeps working after opening the screen
     const res = await archive(t, plan);
@@ -103,7 +108,7 @@ describe('archive: confirmation and refusals leave everything untouched', () => 
   it('blocks on unpushed commits unless explicitly overridden', async () => {
     const f = await fixture();
     await git(f.wt, 'commit', '-q', '--allow-empty', '-m', 'only local');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const plan = await planOf(t);
     const blocked = await archive(t, plan);
     expect(blocked.statusCode).toBe(409);
@@ -116,7 +121,7 @@ describe('archive: confirmation and refusals leave everything untouched', () => 
 
   it('never removes a main checkout or a locked worktree', async () => {
     const f = await fixture();
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     // Forge a Link that points at the main checkout (the API refuses to create one).
     t.app.ctx.db.sqlite.prepare('insert into links (work_item_id, repo_path, branch, worktree_path, created_at) values (?,?,?,?,?)')
       .run(t.wi.id, f.repo, 'main', f.repo, Date.now());
@@ -144,7 +149,7 @@ describe('archive: the happy path', () => {
     const f = await fixture();
     await dirty(f);
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat').catch(() => undefined);
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     // push after the ignore-rules commit so nothing is unpushed
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
     const head = await git(f.wt, 'rev-parse', 'HEAD');
@@ -196,7 +201,7 @@ describe('archive: the happy path', () => {
     await git(f.wt, 'add', '.');
     await git(f.wt, 'commit', '-q', '-m', 'valuable local commit');
     const sha = await git(f.wt, 'rev-parse', 'HEAD');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const plan = await planOf(t);
     const res = await archive(t, plan, { allowUnpushed: true, deleteBranches: true });
     expect(res.statusCode).toBe(200);
@@ -214,7 +219,7 @@ describe('archive: the happy path', () => {
   it('deletes only the local branch on request and never touches remote branches', async () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const seen: string[][] = [];
     const real = t.app.ctx.runner;
     t.app.ctx.runner = { ...real, run: (c, a, o) => (seen.push([c, ...a]), real.run(c, a, o)) } as Runner;
@@ -232,7 +237,7 @@ describe('archive: the happy path', () => {
     const wt2 = path.join(f.base, 'wt-develop');
     await git(f.repo, 'worktree', 'add', '-q', '--no-track', wt2, '-b', 'develop', 'origin/main');
     await git(wt2, 'push', '-q', '-u', 'origin', 'develop');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     await t.call('POST', `/api/work-items/${t.wi.id}/links`, { repoPath: f.repo, worktreePath: wt2 });
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
     const plan = await planOf(t);
@@ -245,13 +250,13 @@ describe('archive: the happy path', () => {
 
   it('handles Work Items with no links and with dangling links', async () => {
     const f = await fixture();
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     rm(f.wt); // vanished outside the app
     const plan = await planOf(t);
     expect(plan.links[0]).toMatchObject({ kind: 'nothing_to_do' });
     expect((await archive(t, plan)).statusCode).toBe(200);
 
-    const bare = (await t.call('POST', '/api/work-items', { key: 'K-2', title: 'plain' })).json();
+    const bare = (await t.call('POST', '/api/work-items', { key: 'K-2', title: 'plain', status: 'Done' })).json();
     const p2 = (await t.call('GET', `/api/work-items/${bare.id}/archive-plan`)).json();
     expect(p2.links).toEqual([]);
     const done = await t.call('POST', `/api/work-items/${bare.id}/archive`, { confirm: true, planHash: p2.planHash });
@@ -266,7 +271,7 @@ describe('archive: written and verified before any deletion', () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
     fs.writeFileSync(path.join(f.base, 'not-a-dir'), 'x');
-    const t = await bootLinked(f, { archiveRoot: path.join(f.base, 'not-a-dir', 'archive') }); // cannot mkdir under a file
+    const t = await bootDone(f, { archiveRoot: path.join(f.base, 'not-a-dir', 'archive') }); // cannot mkdir under a file
     fs.writeFileSync(path.join(f.wt, 'precious.txt'), 'keep');
     const plan = await planOf(t);
     const res = await archive(t, plan);
@@ -274,7 +279,7 @@ describe('archive: written and verified before any deletion', () => {
     expect(res.json().error).toBe('archive_failed');
     expect(res.json().message).toMatch(/nothing was removed/);
     expect(fs.readFileSync(path.join(f.wt, 'precious.txt'), 'utf8')).toBe('keep');
-    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Inbox');
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Done');
     await t.app.close();
   });
 
@@ -282,7 +287,7 @@ describe('archive: written and verified before any deletion', () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
     fs.writeFileSync(path.join(f.wt, 'precious.txt'), 'keep');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const real = t.app.ctx.runner;
     // the patch never checks out against the live worktree
     t.app.ctx.runner = { ...real, run: (c, a, o) => (a.includes('apply') && a.includes('--check') ? Promise.resolve({ stdout: '', stderr: 'error: patch failed', exitCode: 1 }) : real.run(c, a, o)) } as Runner;
@@ -292,14 +297,14 @@ describe('archive: written and verified before any deletion', () => {
     expect(res.json().message).toMatch(/does not match the worktree/);
     expect(fs.readFileSync(path.join(f.wt, 'precious.txt'), 'utf8')).toBe('keep');
     expect(fs.existsSync(path.join(t.archiveRoot, 'K-1'))).toBe(false);
-    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Inbox');
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Done');
     await t.app.close();
   });
 
   it('keeps the verified archive and does not mark the item archived if removal fails part-way', async () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const real = t.app.ctx.runner;
     t.app.ctx.runner = { ...real, run: (c, a, o) => (a.includes('worktree') && a.includes('remove') ? Promise.resolve({ stdout: '', stderr: 'fatal: boom', exitCode: 128 }) : real.run(c, a, o)) } as Runner;
     const plan = await planOf(t);
@@ -308,7 +313,7 @@ describe('archive: written and verified before any deletion', () => {
     expect(res.json().error).toBe('partial_archive');
     expect(res.json().message).toContain('boom');
     expect(fs.existsSync(path.join(t.archiveRoot, 'K-1', '1-app-feat', 'info.json'))).toBe(true);
-    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Inbox');
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Done');
     await t.app.close();
   });
 });
@@ -317,7 +322,7 @@ describe('archived items are read-only', () => {
   it('refuses edits, to-dos, links and archive-by-status; still allows reading', async () => {
     const f = await fixture();
     await git(f.wt, 'push', '-q', '-u', 'origin', 'feat');
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     const todo = (await t.call('POST', `/api/work-items/${t.wi.id}/todos`, { text: 'a' })).json();
     const plan = await planOf(t);
     expect((await archive(t, plan)).statusCode).toBe(200);
@@ -348,10 +353,10 @@ describe('archived items are read-only', () => {
 
   it('does not let Archived be chosen as a plain status', async () => {
     const f = await fixture();
-    const t = await bootLinked(f);
+    const t = await bootDone(f);
     expect((await t.call('PATCH', `/api/work-items/${t.wi.id}`, { status: 'Archived' })).statusCode).toBe(400);
     expect((await t.call('POST', '/api/work-items', { key: 'K-9', title: 'x', status: 'Archived' })).statusCode).toBe(400);
-    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Inbox');
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Done');
     await t.app.close();
   });
 });

@@ -121,6 +121,7 @@ export function ArchiveSection({ item }: { item: WorkItem }) {
       </section>
     );
   }
+  if (item.status !== 'Done') return null;
   if (open) return <ConfirmScreen item={item} onClose={() => setOpen(false)} />;
   return <Button variant="outline" onClick={() => setOpen(true)}>Archive…</Button>;
 }
