@@ -366,6 +366,22 @@ test('shows checklist progress on the card, blocks a one-step move, and marks an
   await put('Specifying', []);
 });
 
+test('discovers a Merge Request in the Inbox, adopts it as a Work Item, and opens its Pipeline panel', async ({ page }) => {
+  await page.goto('/');
+  await nav(page, 'Inbox');
+  const list = page.getByRole('list', { name: 'Merge Requests' });
+  const row = list.getByRole('listitem').filter({ hasText: 'Adopt me' });
+  await expect(row.getByText('Authored')).toBeVisible();
+  await row.getByRole('button', { name: 'Create Work Item' }).click();
+
+  await expect(page.getByRole('heading', { name: /Adopt me/ })).toBeVisible();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('In review');
+  const mrs = page.getByRole('region', { name: 'Merge Requests' });
+  await expect(mrs.getByRole('link', { name: 'Open app MR !77 on the Forge' })).toBeVisible();
+  await mrs.getByRole('button', { name: 'Pipeline for app MR !77' }).click();
+  await expect(mrs.getByText('compile')).toBeVisible();
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
