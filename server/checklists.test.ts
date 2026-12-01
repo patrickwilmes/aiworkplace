@@ -64,10 +64,10 @@ describe('status checklist templates', () => {
 describe('ticking', () => {
   it('shows current, past (tickable) and future (locked) sections; ticks toggle', async () => {
     const app = await boot();
+    const wi = await create(app, 'Specifying');
     await setList(app, 'Inbox', [{ text: 'past item' }]);
     await setList(app, 'Specifying', [{ text: 'current item' }]);
     await setList(app, 'Ready', [{ text: 'future item' }]);
-    const wi = await create(app, 'Specifying');
     const s = await sections(app, wi.id);
     expect(s.map((x) => x.state).slice(0, 3)).toEqual(['past', 'current', 'future']);
     expect(s.map((x) => x.status)).not.toContain('Archived');
@@ -119,5 +119,68 @@ describe('ticking', () => {
     expect(items(await sections(app, wi.id), 'Inbox')[0]!.ticked).toBe(false);
     const todos = (await app.inject({ method: 'GET', url: `/api/work-items/${wi.id}/todos`, headers: HOST })).json();
     expect(todos).toHaveLength(1);
+  });
+});
+
+describe('transition rules: one-step moves and Archive', () => {
+  const move = (app: App, id: number, status: string) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status } });
+  const statusOf = async (app: App, id: number) =>
+    (await app.inject({ method: 'GET', url: `/api/work-items/${id}`, headers: HOST })).json().status;
+
+  it('blocks a one-step forward move while items are unticked, listing them', async () => {
+    const app = await boot();
+    await setList(app, 'Inbox', [{ text: 'Triage' }, { text: 'Label' }]);
+    const wi = await create(app);
+    const res = await move(app, wi.id, 'Specifying');
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'move_blocked', openItems: ['Triage', 'Label'] });
+    expect(await statusOf(app, wi.id)).toBe('Inbox');
+    const first = items(await sections(app, wi.id), 'Inbox')[0]!;
+    await tick(app, wi.id, first.id);
+    expect((await move(app, wi.id, 'Specifying')).json().openItems).toEqual(['Label']);
+    await tick(app, wi.id, items(await sections(app, wi.id), 'Inbox')[1]!.id);
+    expect((await move(app, wi.id, 'Specifying')).statusCode).toBe(200);
+  });
+
+  it('never blocks on an empty checklist, nor a backward move', async () => {
+    const app = await boot();
+    await setList(app, 'Ready', [{ text: 'Plan' }]);
+    const wi = await create(app, 'Ready');
+    expect((await move(app, wi.id, 'Specifying')).statusCode).toBe(200);
+    expect((await move(app, wi.id, 'Inbox')).statusCode).toBe(200);
+    expect((await move(app, wi.id, 'Specifying')).statusCode).toBe(200);
+  });
+
+  it('applies to creating a Work Item directly one step after Inbox', async () => {
+    const app = await boot();
+    await setList(app, 'Inbox', [{ text: 'Triage' }]);
+    const res = await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key: 'N-1', title: 't', status: 'Specifying' } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().openItems).toEqual(['Triage']);
+  });
+
+  it('uses the effective lifecycle: Testing to Done is one step while Awaiting Deploy is off', async () => {
+    const app = await boot();
+    await setList(app, 'Testing', [{ text: 'Verify' }]);
+    const wi = await create(app, 'Testing');
+    expect((await move(app, wi.id, 'Done')).json().openItems).toEqual(['Verify']);
+  });
+
+  it('allows Archive only from Done and while Done is complete', async () => {
+    const app = await boot();
+    const wi = await create(app, 'In review');
+    const plan = (id: number) => app.inject({ method: 'GET', url: `/api/work-items/${id}/archive-plan`, headers: HOST });
+    expect((await plan(wi.id)).statusCode).toBe(409);
+    await setList(app, 'Done', [{ text: 'Announce' }]);
+    await move(app, wi.id, 'Testing');
+    await move(app, wi.id, 'Done');
+    const res = await plan(wi.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().openItems).toEqual(['Announce']);
+    const post = await app.inject({ method: 'POST', url: `/api/work-items/${wi.id}/archive`, headers: HOST, payload: { confirm: true, planHash: 'x' } });
+    expect(post.json().error).toBe('move_blocked');
+    await tick(app, wi.id, items(await sections(app, wi.id), 'Done')[0]!.id);
+    expect((await plan(wi.id)).statusCode).toBe(200);
   });
 });

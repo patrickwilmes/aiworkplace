@@ -139,6 +139,8 @@ test('suggests In review, and only changes status when clicked', async ({ page }
 test('archives with a confirmation, removing the worktree and keeping the archive', async ({ page }) => {
   await page.goto('/');
   await openItem(page);
+  await page.getByLabel('Status', { exact: true }).selectOption('Done');
+  await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('button', { name: 'Archive…' }).click();
   const confirm = page.getByRole('region', { name: 'Archive confirmation' });
   await expect(confirm.getByRole('heading', { name: 'Archive E2E-1?' })).toBeVisible();
