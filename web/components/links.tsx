@@ -140,7 +140,8 @@ export function Links({ item }: { item: WorkItem }) {
   const [branchEdit, setBranchEdit] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const selected = managed.find((r) => r.path === repoPath);
-  const defaultBranch = selected ? `${selected.managed!.branchPrefix}${worktreeName(item.key, item.title)}` : '';
+  const folderName = worktreeName(item.key, item.title);
+  const defaultBranch = selected ? `${selected.managed!.branchPrefix}${folderName}` : '';
   const branchName = branchEdit ?? defaultBranch;
   const linkedPaths = new Set(links.data?.map((l) => l.worktreePath));
   const attachable = selected?.worktrees.filter((w) => !w.isMain && !w.prunable && w.branch && !linkedPaths.has(w.path)) ?? [];
@@ -219,7 +220,7 @@ export function Links({ item }: { item: WorkItem }) {
                     <Input aria-label="Branch name" className="mt-1 w-96" value={branchName} onChange={(e) => setBranchEdit(e.target.value)} />
                   </label>
                   <p className="text-xs text-muted-foreground">
-                    Created from <code>origin/{selected.managed!.baseBranch ?? 'default'}</code> after a fetch, in the folder <code>{worktreeName(item.key, item.title)}</code>.
+                    Created from <code>origin/{selected.managed!.baseBranch ?? 'default'}</code> after a fetch, in the folder <code>{folderName}</code>.
                   </p>
                 </>
               )}
