@@ -85,3 +85,16 @@ export const archiveRecords = sqliteTable('archive_records', {
   archiveDir: text('archive_dir').notNull(),
   summaryJson: text('summary_json').notNull(),
 });
+
+/** A user-curated, titled web address on a Work Item. Not a Link (the repo/branch tuple). */
+export const references = sqliteTable(
+  'references',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    url: text('url').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('references_work_item_url').on(t.workItemId, t.url)],
+);

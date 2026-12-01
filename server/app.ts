@@ -6,11 +6,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody,
+  UpdateWorkItemBody, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
+import { addReference, listReferences } from './references.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
   clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
@@ -377,6 +378,21 @@ export async function buildApp(opts: AppOptions) {
     if (!deleteTodo(ctx.db, todoId(req))) return reply.code(404).send({ error: 'not_found', message: 'To-do not found' });
     ctx.hub.publish({ type: 'work-items' });
     return reply.code(204).send();
+  });
+  app.get('/api/work-items/:id/references', async (req, reply) =>
+    getWorkItem(ctx.db, idOf(req)) ? listReferences(ctx.db, idOf(req)) : reply.code(404).send(notFound),
+  );
+  app.post('/api/work-items/:id/references', async (req, reply) => {
+    if (!getWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
+    const parsed = CreateReferenceBody.safeParse(req.body);
+    if (!parsed.success) {
+      const field = String(parsed.error.issues[0]?.path[0] ?? 'body');
+      return reply.code(400).send({ error: 'invalid_reference', field, message: z.prettifyError(parsed.error) });
+    }
+    const ref = addReference(ctx.db, idOf(req), parsed.data);
+    if (!ref) return reply.code(409).send({ error: 'duplicate_reference', field: 'url', message: 'This URL is already a Reference on this Work Item' });
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(201).send(ref);
   });
   app.post('/api/work-items/:id/open-spec', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));

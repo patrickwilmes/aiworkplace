@@ -668,3 +668,35 @@ export const DerivedStatus = z.object({
   warnings: z.array(z.string()),
 });
 export type DerivedStatus = z.infer<typeof DerivedStatus>;
+
+// ---------- References ----------
+
+export const Reference = z.object({
+  id: z.number().int(),
+  workItemId: z.number().int(),
+  title: z.string(),
+  url: z.string(),
+  createdAt: z.number().int(),
+});
+export type Reference = z.infer<typeof Reference>;
+export const ReferenceList = z.array(Reference);
+
+export const CreateReferenceBody = z.object({
+  title: z.string('Title is required').trim().min(1, 'Title is required').max(200, 'Title must be at most 200 characters'),
+  url: z
+    .string('URL is required')
+    .trim()
+    .min(1, 'URL is required')
+    .max(2048, 'URL must be at most 2048 characters')
+    .refine(
+      (v) => {
+        try {
+          const p = new URL(v).protocol;
+          return p === 'http:' || p === 'https:';
+        } catch {
+          return false;
+        }
+      },
+      'URL must be a valid http or https address',
+    ),
+});
