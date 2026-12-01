@@ -350,6 +350,20 @@ export async function buildApp(opts: AppOptions) {
       : null;
 
   app.get('/api/work-items', async () => listWorkItems(ctx.db));
+  app.get('/api/work-items/progress', async () => {
+    const settings = ctx.config.load();
+    return listWorkItems(ctx.db).map((i) => ({
+      workItemId: i.id,
+      status: i.status,
+      segments: checklistSections(ctx.db, i.id, i.status, settings).map((s) => ({
+        status: s.status,
+        state: s.state,
+        total: s.items.length,
+        ticked: s.items.filter((it) => it.ticked).length,
+        skippedOpen: s.skipped ? s.items.filter((it) => !it.ticked).length : 0,
+      })),
+    }));
+  });
   app.get('/api/work-items/:id', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));
     return item ?? reply.code(404).send(notFound);

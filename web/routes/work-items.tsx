@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { CreateWorkItemBody, effectiveStatuses, SettingsResponse, WorkItem, WorkItemList, type WorkItemStatus } from '@shared/schemas';
+import { CreateWorkItemBody, effectiveStatuses, SettingsResponse, WorkItem, WorkItemProgressList, WorkItemList, type WorkItemProgress, type WorkItemStatus } from '@shared/schemas';
 import { apiGet, apiSend, changeStatus } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -81,11 +81,42 @@ function NewWorkItem() {
   );
 }
 
+function ProgressStrip({ progress }: { progress: WorkItemProgress | undefined }) {
+  if (!progress) return null;
+  const skipped = progress.segments.filter((s) => s.skippedOpen > 0);
+  return (
+    <div className="basis-full space-y-1" data-testid="progress-strip">
+      <div className="flex gap-1" role="list" aria-label="Progress">
+        {progress.segments.map((s) => (
+          <div
+            key={s.status}
+            role="listitem"
+            title={`${s.status}: ${s.total ? `${s.ticked}/${s.total}` : 'no checklist'}`}
+            aria-current={s.state === 'current' ? 'step' : undefined}
+            data-status={s.status}
+            className={`relative flex-1 overflow-hidden rounded-sm bg-muted ${s.total ? 'h-2' : 'h-0.5 self-center'} ${s.state === 'current' ? 'ring-1 ring-primary' : ''}`}
+          >
+            {s.total > 0 && <div className="h-full bg-primary" style={{ width: `${(s.ticked / s.total) * 100}%` }} />}
+          </div>
+        ))}
+      </div>
+      {skipped.map((s) => (
+        <p key={s.status} className="text-xs text-amber-600">Skipped: {s.status} ({s.skippedOpen} open)</p>
+      ))}
+    </div>
+  );
+}
+
 export function WorkItemsPage() {
   const { data, error, isPending } = useQuery({
     queryKey: ['work-items'],
     queryFn: () => apiGet('/api/work-items', WorkItemList),
   });
+  const { data: progress } = useQuery({
+    queryKey: ['work-items', 'progress'],
+    queryFn: () => apiGet('/api/work-items/progress', WorkItemProgressList),
+  });
+  const progressById = new Map(progress?.map((p) => [p.workItemId, p]));
   const statuses = useStatuses();
   const grouped = new Map<WorkItemStatus, WorkItem[]>(statuses.map((s) => [s, []]));
   data?.forEach((i) => grouped.get(i.status)?.push(i));
@@ -122,6 +153,7 @@ export function WorkItemsPage() {
                         <span className="flex-1 truncate">{i.title}</span>
                         {i.jiraStatus && <Badge variant="outline" title="Jira status (read-only)">Jira: {i.jiraStatus}</Badge>}
                         <span className="text-xs text-muted-foreground">{ago(i.lastActivityAt)}</span>
+                        <ProgressStrip progress={progressById.get(i.id)} />
                       </Link>
                     </li>
                   ))}
