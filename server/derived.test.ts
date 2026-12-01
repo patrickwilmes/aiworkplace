@@ -30,10 +30,12 @@ describe('deriveStatus (pure rules)', () => {
     expect(sug('In progress', 'draft', 'open')?.to).toBe('In review');
   });
 
-  it('all merged -> suggest Done, from any status except Done', () => {
-    expect(sug('In review', 'merged')).toEqual({ to: 'Done', reason: 'The Merge Request is merged.' });
-    expect(sug('In progress', 'merged', 'merged', 'merged')).toEqual({ to: 'Done', reason: 'All 3 Merge Requests are merged.' });
-    expect(sug('Ready', 'merged')?.to).toBe('Done');
+  it('all merged -> suggest Testing before Testing, Done from Testing', () => {
+    expect(sug('In review', 'merged')).toEqual({ to: 'Testing', reason: 'The Merge Request is merged.' });
+    expect(sug('In progress', 'merged', 'merged', 'merged')).toEqual({ to: 'Testing', reason: 'All 3 Merge Requests are merged.' });
+    expect(sug('Ready', 'merged')?.to).toBe('Testing');
+    expect(sug('Testing', 'merged')).toEqual({ to: 'Done', reason: 'The Merge Request is merged.' });
+    expect(sug('Testing', 'open')).toBeNull();
   });
 
   it('never claims Done while anything is unmerged, missing, closed or unreadable', () => {
@@ -47,7 +49,7 @@ describe('deriveStatus (pure rules)', () => {
   });
 
   it('prefers Done over In review, and never touches archived items', () => {
-    expect(sug('In progress', 'merged')?.to).toBe('Done');
+    expect(sug('In progress', 'merged')?.to).toBe('Testing');
     expect(sug('Archived', 'merged')).toBeNull();
     expect(sug('Archived', 'open')).toBeNull();
   });
@@ -86,13 +88,13 @@ describe('GET /api/work-items/:id/derived', () => {
     return { ...t, derived, setMr };
   }
 
-  it('suggests In review when an MR is open, then Done once merged', async () => {
+  it('suggests In review when an MR is open, then Testing once merged', async () => {
     const t = await boot();
     expect((await t.derived()).suggestion).toBeNull();
     t.setMr(snap('open'));
     expect(await t.derived()).toMatchObject({ aggregate: { open: 1, label: '0 of 1 merged, 1 open' }, suggestion: { to: 'In review' } });
     t.setMr(snap('merged'));
-    expect(await t.derived()).toMatchObject({ aggregate: { label: 'All 1 merged' }, suggestion: { to: 'Done' } });
+    expect(await t.derived()).toMatchObject({ aggregate: { label: 'All 1 merged' }, suggestion: { to: 'Testing' } });
     await t.app.close();
   });
 
