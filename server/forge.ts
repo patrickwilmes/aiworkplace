@@ -2,6 +2,7 @@ import type { Runner } from './exec.ts';
 import { ExecError } from './exec.ts';
 import type { MergeRequestInfo, PipelineInfo } from '../shared/schemas.ts';
 import {
+  parseGithubOpenMrs, parseGithubViewer, parseGitlabOpenMr, parseGitlabViewer,
   countGithubUnresolved, countGitlabUnresolved, latestGitlabPipelineId, logTail, ParseError, parseGithubPr, parseGithubRuns,
   parseGitlabMr, parseGitlabPipeline, parseJson,
 } from './forgeRead.ts';
@@ -46,8 +47,35 @@ export interface ForgeAdapter {
   createMergeRequest(input: CreateMergeRequestInput): Promise<CreatedMergeRequest>;
   /** Read-only: request state, waiting review threads, and the latest pipeline. */
   readMergeRequest(cwd: string, number: number): Promise<MergeRequestSnapshot>;
+  /** Read-only: open Merge Requests updated since `updatedAfter` (ISO), with commits, and the signed-in account. */
+  listOpenMergeRequests(cwd: string, updatedAfter: string): Promise<OpenMergeRequestListing>;
   /** Read-only: the tail of a CI job's log. */
   readJobLog(cwd: string, jobId: string, lines?: number): Promise<{ tail: string; truncated: boolean }>;
+}
+
+export interface ForgeViewer {
+  login: string;
+  /** Account emails known to the Forge (may be empty: gh hides private emails). */
+  emails: string[];
+}
+
+/** An open Merge Request as the Forge reports it, before any classification. */
+export interface OpenMergeRequest {
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  sourceBranch: string;
+  updatedAt: string;
+  authorLogin: string;
+  /** Logins of assignees and requested reviewers. */
+  assigneeLogins: string[];
+  commits: Array<{ authorEmails: string[]; message: string }>;
+}
+
+export interface OpenMergeRequestListing {
+  viewer: ForgeViewer;
+  mergeRequests: OpenMergeRequest[];
 }
 
 export class ForgeCliError extends Error {}
@@ -91,6 +119,36 @@ function cliAdapter(cli: 'glab' | 'gh', runner: Runner): ForgeAdapter {
       const json = async (args: string[], what: string) => parseJson(await call(args), what);
       try {
         return cli === 'glab' ? await readGitlab(json, number) : await readGithub(json, number);
+      } catch (e) {
+        if (e instanceof ParseError) throw new ForgeCliError(`${cli}: ${e.message}`);
+        throw e;
+      }
+    },
+    async listOpenMergeRequests(cwd, updatedAfter) {
+      const call = async (args: string[], what: string) => {
+        const r = await runner.run(cli, args, { cwd, timeoutMs: 60_000, maxBuffer: 32 * 1024 * 1024 });
+        if (r.exitCode !== 0) throw new ForgeCliError((r.stderr || r.stdout).trim() || `${cli} exited with ${r.exitCode}`);
+        return parseJson(r.stdout, what);
+      };
+      try {
+        if (cli === 'glab') {
+          const viewer = parseGitlabViewer(await call(['api', 'user'], 'glab api user'));
+          const list = await call(
+            ['api', `projects/:id/merge_requests?state=opened&scope=all&per_page=100&updated_after=${encodeURIComponent(updatedAfter)}`],
+            'glab api merge requests',
+          );
+          const rows = Array.isArray(list) ? list : [];
+          const mergeRequests = await Promise.all(rows.map(async (row) => {
+            const iid = (row as { iid?: unknown }).iid;
+            const commits = await call(['api', `projects/:id/merge_requests/${String(iid)}/commits?per_page=100`], 'glab api commits');
+            return parseGitlabOpenMr(row, commits);
+          }));
+          return { viewer, mergeRequests };
+        }
+        const viewer = parseGithubViewer(await call(['api', 'user'], 'gh api user'));
+        const fields = 'number,title,url,isDraft,headRefName,updatedAt,author,assignees,reviewRequests,commits';
+        const list = await call(['pr', 'list', '--state', 'open', '--limit', '100', '--search', `updated:>=${updatedAfter.slice(0, 10)}`, '--json', fields], 'gh pr list');
+        return { viewer, mergeRequests: parseGithubOpenMrs(list) };
       } catch (e) {
         if (e instanceof ParseError) throw new ForgeCliError(`${cli}: ${e.message}`);
         throw e;

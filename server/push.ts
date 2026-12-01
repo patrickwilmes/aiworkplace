@@ -70,7 +70,7 @@ export async function pushBranch(ctx: AppContext, l: ResolvedLink): Promise<void
   throw new WorktreeError('push_failed', `git push failed: ${err || 'unknown error'}`, 502);
 }
 
-async function repoForge(ctx: AppContext, repoPath: string): Promise<Forge> {
+export async function repoForge(ctx: AppContext, repoPath: string): Promise<Forge> {
   const override = managedMap(ctx.db).get(repoPath)?.forgeOverride;
   if (override) return override;
   const r = await git(ctx, repoPath, ['remote', 'get-url', 'origin']);

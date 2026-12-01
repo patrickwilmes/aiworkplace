@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { InboxResponse, InboxTicket, WorkItem, WorkItemList } from '@shared/schemas';
+import { InboxMergeRequest, InboxResponse, InboxTicket, WorkItem, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
@@ -58,6 +58,17 @@ function TicketRow({ ticket, workItems, onError }: { ticket: InboxTicket; workIt
   );
 }
 
+function MergeRequestRow({ mr }: { mr: InboxMergeRequest }) {
+  return (
+    <li className="flex flex-wrap items-baseline gap-3 px-3 py-2">
+      <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline">{mr.repoName} !{mr.number}</a>
+      <span className="min-w-0 flex-1 truncate">{mr.title}</span>
+      {mr.draft && <Badge variant="outline">Draft</Badge>}
+      <Badge variant="outline" title={mr.sourceBranch}>{mr.kind === 'authored' ? 'Authored' : `Review Request from ${mr.author}`}</Badge>
+    </li>
+  );
+}
+
 export function InboxPage() {
   const qc = useQueryClient();
   const jira = useFeature('jira');
@@ -65,7 +76,7 @@ export function InboxPage() {
   const inbox = useQuery({ queryKey: ['inbox'], queryFn: () => apiGet('/api/inbox', InboxResponse) });
   const items = useQuery({ queryKey: ['work-items'], queryFn: () => apiGet('/api/work-items', WorkItemList) });
   const sync = useMutation({
-    mutationFn: () => apiSend('POST', '/api/inbox/sync', undefined, InboxResponse),
+    mutationFn: () => apiSend('POST', jira.available ? '/api/inbox/sync' : '/api/inbox/merge-requests/refresh', undefined, InboxResponse),
     onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ['inbox'] }); void qc.invalidateQueries({ queryKey: ['work-items'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); },
     onError: (e) => { setError(e.message); void qc.invalidateQueries({ queryKey: ['inbox'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); },
   });
@@ -73,7 +84,7 @@ export function InboxPage() {
   // Sync once when the page opens and Jira is configured.
   const synced = useRef(false);
   useEffect(() => {
-    if (jira.loaded && jira.available && !synced.current) {
+    if (jira.loaded && !synced.current) {
       synced.current = true;
       sync.mutate();
     }
@@ -86,9 +97,9 @@ export function InboxPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Inbox</h1>
-          <p className="text-sm text-muted-foreground">Jira Tickets waiting to become a Work Item. Read-only: nothing is ever written to Jira.</p>
+          <p className="text-sm text-muted-foreground">Jira Tickets and open Merge Requests waiting to become a Work Item. Read-only: nothing is ever written to Jira.</p>
         </div>
-        <Button variant="outline" disabled={!jira.available || sync.isPending} onClick={() => sync.mutate()}>
+        <Button variant="outline" disabled={!jira.loaded || sync.isPending} onClick={() => sync.mutate()}>
           {sync.isPending ? 'Syncing…' : 'Sync now'}
         </Button>
       </div>
@@ -104,12 +115,22 @@ export function InboxPage() {
         </p>
       )}
       {inbox.data && last?.ok && <p className="text-xs text-muted-foreground">{last.message}, {new Date(last.at).toLocaleTimeString()}.</p>}
-      {inbox.data && inbox.data.tickets.length === 0 && jira.available && !sync.isPending && (
+      {inbox.data?.mergeRequestsError && (
+        <p role="status" className="rounded-[var(--radius)] border border-dashed border-border p-3 text-sm text-muted-foreground whitespace-pre-line">
+          Merge Requests could not be listed: {inbox.data.mergeRequestsError} <Link to="/setup" className="underline">See Setup</Link>
+        </p>
+      )}
+      {inbox.data && inbox.data.tickets.length === 0 && inbox.data.mergeRequests.length === 0 && jira.available && !sync.isPending && (
         <p className="rounded-[var(--radius)] border border-dashed border-border p-6 text-center text-muted-foreground">Inbox zero. Nothing waiting.</p>
       )}
       {inbox.data && inbox.data.tickets.length > 0 && (
         <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
           {inbox.data.tickets.map((t) => <TicketRow key={t.key} ticket={t} workItems={items.data ?? []} onError={setError} />)}
+        </ul>
+      )}
+      {inbox.data && inbox.data.mergeRequests.length > 0 && (
+        <ul aria-label="Merge Requests" className="divide-y divide-border rounded-[var(--radius)] border border-border">
+          {inbox.data.mergeRequests.map((m) => <MergeRequestRow key={`${m.repoPath}:${m.number}`} mr={m} />)}
         </ul>
       )}
     </div>

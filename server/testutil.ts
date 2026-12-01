@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildApp, type AppOptions } from './app.ts';
 import { ExecError, type ExecResult, type Runner } from './exec.ts';
-import { ForgeCliError, type AuthStatus, type CreateMergeRequestInput, type ForgeAdapter, type MergeRequestSnapshot } from './forge.ts';
+import { ForgeCliError, type OpenMergeRequestListing, type AuthStatus, type CreateMergeRequestInput, type ForgeAdapter, type MergeRequestSnapshot } from './forge.ts';
 import { createMemorySecretStore } from './secrets.ts';
 
 export const PORT = 4011;
@@ -36,7 +36,7 @@ export function fakeForge(
   cli: 'glab' | 'gh',
   version: string | null,
   auth: AuthStatus = { ok: true, detail: 'ok' },
-): ForgeAdapter & { created: CreateMergeRequestInput[]; nextNumber: number; failWith: string | null; snapshot: MergeRequestSnapshot | null; reads: number; logs: Record<string, string> } {
+): ForgeAdapter & { created: CreateMergeRequestInput[]; nextNumber: number; failWith: string | null; snapshot: MergeRequestSnapshot | null; reads: number; logs: Record<string, string>; open: OpenMergeRequestListing; listCalls: string[] } {
   const f = {
     cli,
     created: [] as CreateMergeRequestInput[],
@@ -45,6 +45,13 @@ export function fakeForge(
     snapshot: null as MergeRequestSnapshot | null,
     reads: 0,
     logs: {} as Record<string, string>,
+    open: { viewer: { login: 'me', emails: ['me@example.com'] }, mergeRequests: [] } as OpenMergeRequestListing,
+    listCalls: [] as string[],
+    async listOpenMergeRequests(cwd: string) {
+      f.listCalls.push(cwd);
+      if (f.failWith) throw new ForgeCliError(f.failWith);
+      return f.open;
+    },
     async readMergeRequest() {
       f.reads++;
       if (f.failWith) throw new ForgeCliError(f.failWith);

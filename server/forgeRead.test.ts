@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createGhAdapter, createGlabAdapter } from './forge.ts';
 import {
   countGithubUnresolved, countGitlabUnresolved, githubStatus, gitlabStatus, isSupportedVersion, latestGitlabPipelineId,
-  logTail, ParseError, parseGithubPr, parseGithubRuns, parseGitlabMr, parseGitlabPipeline, parseJson, worstStatus,
+  logTail, ParseError, parseGithubOpenMrs, parseGithubPr, parseGithubViewer, parseGitlabOpenMr, parseGitlabViewer, parseGithubRuns, parseGitlabMr, parseGitlabPipeline, parseJson, worstStatus,
 } from './forgeRead.ts';
 import { fakeRunner } from './testutil.ts';
 import type { ExecResult, Runner } from './exec.ts';
@@ -212,5 +212,51 @@ describe('gh adapter reads (commands and parsing)', () => {
   it('reads a job log tail', async () => {
     const log = await createGhAdapter(scripted(answer)).readJobLog('/repo', '5002', 5);
     expect(log.tail).toContain('FAILED');
+  });
+});
+
+describe('open Merge Request discovery parsers', () => {
+  it('parses GitLab merge requests with their commit authors and the signed-in account', () => {
+    expect(parseGitlabViewer(json('gitlab-user.json'))).toEqual({ login: 'me', emails: ['me@example.com', '12-me@users.noreply.example.com'] });
+    const mr = parseGitlabOpenMr(json('gitlab-open-mrs.json')[0], json('gitlab-mr-commits.json'));
+    expect(mr).toEqual({
+      number: 21, title: 'PROJ-5: Rework search', url: 'https://git.corp.example/team/app/-/merge_requests/21', draft: true,
+      sourceBranch: 'feature/PROJ-5-search', updatedAt: '2026-11-28T09:15:30.123Z', authorLogin: 'someone', assigneeLogins: ['me'],
+      commits: [{ authorEmails: ['someone@example.com'], message: 'Add index' }, { authorEmails: ['me@example.com'], message: 'Fix typo' }],
+    });
+  });
+
+  it('parses GitHub pull requests and the signed-in account', () => {
+    expect(parseGithubViewer(json('github-user.json'))).toEqual({ login: 'me', emails: ['me@example.com'] });
+    const prs = parseGithubOpenMrs(json('github-open-prs.json'));
+    expect(prs.map((p) => [p.number, p.authorLogin, p.assigneeLogins, p.draft])).toEqual([[7, 'me', ['someone'], false], [8, 'other', ['me'], true]]);
+    expect(prs[0]!.commits).toEqual([{ authorEmails: ['me@example.com'], message: 'Dark theme' }]);
+  });
+
+  it('rejects unexpected shapes', () => {
+    expect(() => parseGithubOpenMrs({})).toThrow(ParseError);
+    expect(() => parseGitlabViewer([])).toThrow(ParseError);
+  });
+
+  it('lists through read-only `glab api` calls', async () => {
+    const r = scripted((_c, args) => {
+      const ep = String(args[1]);
+      if (ep === 'user') return { stdout: fx('gitlab-user.json') };
+      if (ep.startsWith('projects/:id/merge_requests?state=opened')) return { stdout: fx('gitlab-open-mrs.json') };
+      if (ep.startsWith('projects/:id/merge_requests/21/commits')) return { stdout: fx('gitlab-mr-commits.json') };
+      return { exitCode: 1, stderr: `unexpected ${args.join(' ')}` };
+    });
+    const out = await createGlabAdapter(r).listOpenMergeRequests('/repo', '2026-09-01T00:00:00.000Z');
+    expect(out.mergeRequests.map((m) => m.number)).toEqual([21]);
+    expect(r.calls.some((c) => c.join(' ').includes('updated_after=2026-09-01T00%3A00%3A00.000Z'))).toBe(true);
+    expect(r.calls.every((c) => c[0] === 'glab' && c[1] === 'api' && !c.includes('-X'))).toBe(true);
+  });
+
+  it('lists through `gh pr list` and fails clearly when the CLI errors', async () => {
+    const r = scripted((_c, args) => (args[0] === 'api' ? { stdout: fx('github-user.json') } : { stdout: fx('github-open-prs.json') }));
+    const out = await createGhAdapter(r).listOpenMergeRequests('/repo', '2026-09-01T00:00:00.000Z');
+    expect(out.mergeRequests).toHaveLength(2);
+    expect(r.calls.find((c) => c[1] === 'pr')!.join(' ')).toContain('updated:>=2026-09-01');
+    await expect(createGhAdapter(scripted(() => ({ exitCode: 1, stderr: 'not logged in' }))).listOpenMergeRequests('/r', '2026-09-01T00:00:00Z')).rejects.toThrow('not logged in');
   });
 });

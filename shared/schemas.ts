@@ -330,8 +330,27 @@ export const InboxTicket = z.object({
 });
 export type InboxTicket = z.infer<typeof InboxTicket>;
 
+export const InboxMergeRequest = z.object({
+  forge: z.enum(['gitlab', 'github']),
+  repoPath: z.string(),
+  repoName: z.string(),
+  number: z.number().int(),
+  title: z.string(),
+  url: z.string(),
+  draft: z.boolean(),
+  sourceBranch: z.string(),
+  author: z.string(),
+  /** 'authored' = the user's own work; 'review-request' = assigned to the user for review. */
+  kind: z.enum(['authored', 'review-request']),
+  updatedAt: z.string(),
+});
+export type InboxMergeRequest = z.infer<typeof InboxMergeRequest>;
+
 export const InboxResponse = z.object({
   tickets: z.array(InboxTicket),
+  mergeRequests: z.array(InboxMergeRequest),
+  /** Set when Merge Request discovery could not run (missing or unauthenticated CLI); Tickets are unaffected. */
+  mergeRequestsError: z.string().nullable(),
   lastSync: z.object({ ok: z.boolean(), message: z.string(), at: z.number() }).nullable(),
 });
 export type InboxResponse = z.infer<typeof InboxResponse>;

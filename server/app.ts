@@ -18,6 +18,7 @@ import {
   clearDecision, compose, promotedPaths, setDecision, setManaged, unmanage,
 } from './repos.ts';
 import { ProjectsRootError, Scanner } from './scanner.ts';
+import { discoverMergeRequests, type DiscoveryResult } from './discovery.ts';
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { MrViewService } from './mrService.ts';
@@ -79,6 +80,8 @@ export interface AppContext {
   watcher: StatusWatcher;
   archiveRoot: string;
   mrViews: MrViewService;
+  /** Last live Merge Request discovery; held in memory only (ADR 0003). */
+  discovered: DiscoveryResult | null;
 }
 
 export async function buildApp(opts: AppOptions) {
@@ -95,6 +98,7 @@ export async function buildApp(opts: AppOptions) {
     scanner: new Scanner(runner, opts.scanTtlMs),
     jiraClient: opts.jiraClient ?? ((c) => createJiraClient(c)),
     jiraLastSync: null,
+    discovered: null,
     feedbackFetch: opts.feedbackFetch,
     appRoot: opts.appRoot ?? path.resolve(import.meta.dirname, '..'),
   } as AppContext;
@@ -282,12 +286,25 @@ export async function buildApp(opts: AppOptions) {
   });
 
   // ---- Jira Inbox (ticket 015). Read-only: see server/jira.ts ----
-  const inboxResponse = () => InboxResponse.parse({ tickets: listInbox(ctx.db), lastSync: ctx.jiraLastSync });
+  const inboxResponse = () => InboxResponse.parse({
+    tickets: listInbox(ctx.db),
+    mergeRequests: ctx.discovered?.mergeRequests ?? [],
+    mergeRequestsError: ctx.discovered?.error ?? null,
+    lastSync: ctx.jiraLastSync });
   const keyOf = (req: { params: unknown }) => (req.params as { key: string }).key;
   const ticketNotFound = { error: 'not_found', message: 'Ticket not found in the Inbox cache' };
 
   app.get('/api/inbox', async () => inboxResponse());
+  const refreshMergeRequests = async () => {
+    ctx.discovered = await discoverMergeRequests(ctx);
+    ctx.hub.publish({ type: 'inbox' });
+  };
+  app.post('/api/inbox/merge-requests/refresh', async () => {
+    await refreshMergeRequests();
+    return inboxResponse();
+  });
   app.post('/api/inbox/sync', async (_req, reply) => {
+    await refreshMergeRequests();
     const settings = ctx.config.load();
     const token = await ctx.secrets.get(JIRA_TOKEN);
     if (!settings.jiraHost.trim() || !token) {
