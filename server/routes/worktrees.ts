@@ -37,10 +37,10 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
 
   app.get('/api/work-items/:id/branches', async (req, reply) => {
     if (!getWorkItem(ctx.db, idOf(req))) return reply.code(404).send(notFound);
-    const repoPath = (req.query as { repoPath?: string }).repoPath;
+    const { repoPath, fetch } = req.query as { repoPath?: string; fetch?: string };
     if (!repoPath) return reply.code(400).send({ error: 'invalid_request', message: 'repoPath is required' });
     try {
-      return BranchList.parse(await listBranches(ctx.db, ctx.runner, idOf(req), repoPath));
+      return BranchList.parse(await listBranches(ctx.db, ctx.runner, idOf(req), repoPath, { fetch: fetch === '1' || fetch === 'true' }));
     } catch (e) {
       return fail(reply, e);
     }

@@ -94,7 +94,7 @@ export async function createWorktree(
   if (fetch.exitCode !== 0) throw new WorktreeError('fetch_failed', `git fetch failed: ${fetch.stderr.trim() || 'unknown error'}`, 502);
 
   if (existingBranch) {
-    const entry = (await listBranches(d, runner, item.id, repoPath)).find((b) => b.name === existingBranch);
+    const entry = (await listBranches(d, runner, item.id, repoPath)).branches.find((b) => b.name === existingBranch);
     if (!entry) throw new WorktreeError('unknown_branch', `The branch "${existingBranch}" does not exist in this Repository. Nothing was created.`, 404);
     if (entry.disabled) throw new WorktreeError('branch_unavailable', `${entry.reason} Nothing was created.`, 409);
     fs.mkdirSync(storage, { recursive: true });
@@ -125,8 +125,15 @@ export async function createWorktree(
  * Local and `origin/*` branches merged by name. A branch is disabled when it is checked out in any
  * worktree (the main checkout included) or already linked to this Work Item.
  */
-export async function listBranches(d: Db, runner: Runner, workItemId: number, repoPath: string): Promise<BranchEntry[]> {
+export async function listBranches(
+  d: Db, runner: Runner, workItemId: number, repoPath: string, opts: { fetch?: boolean } = {},
+): Promise<{ branches: BranchEntry[]; fetchError: string | null }> {
   requireManaged(d, repoPath);
+  let fetchError: string | null = null;
+  if (opts.fetch) {
+    const fetched = await git(runner, repoPath, ['fetch', 'origin'], FETCH_TIMEOUT);
+    if (fetched.exitCode !== 0) fetchError = `git fetch failed: ${fetched.stderr.trim() || 'unknown error'}`;
+  }
   const refs = await git(runner, repoPath, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin']);
   if (refs.exitCode !== 0) throw new WorktreeError('repo_unreadable', `git could not read this Repository: ${refs.stderr.trim()}`, 502);
   const wts = await git(runner, repoPath, ['worktree', 'list', '--porcelain']);
@@ -145,13 +152,14 @@ export async function listBranches(d: Db, runner: Runner, workItemId: number, re
   const linked = new Set(d.db.select({ branch: links.branch }).from(links)
     .where(and(eq(links.workItemId, workItemId), eq(links.repoPath, repoPath))).all().map((r) => r.branch));
 
-  return [...byName.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, e]) => {
+  const branches = [...byName.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, e]) => {
     const wt = checkedOut.get(name);
     const reason = wt
       ? `Checked out ${wt.isMain ? 'in the main checkout' : 'in a worktree'} at ${wt.path}.`
       : linked.has(name) ? 'Already linked to this Work Item.' : null;
     return { name, ...e, disabled: reason !== null, reason };
   });
+  return { branches, fetchError };
 }
 
 /** Attaches a worktree that already exists and is registered with the Repository. */

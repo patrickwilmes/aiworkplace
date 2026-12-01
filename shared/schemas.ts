@@ -435,7 +435,12 @@ export const BranchEntry = z.object({
   reason: z.string().nullable(),
 });
 export type BranchEntry = z.infer<typeof BranchEntry>;
-export const BranchList = z.array(BranchEntry);
+export const BranchList = z.object({
+  branches: z.array(BranchEntry),
+  /** Set when a requested `git fetch origin` failed; the list is then the stale local view. */
+  fetchError: z.string().nullable(),
+});
+export type BranchList = z.infer<typeof BranchList>;
 export const AttachWorktreeBody = z.object({ repoPath: z.string().min(1), worktreePath: z.string().min(1) });
 
 export const LAUNCH_TARGETS = ['vscode', 'terminal', 'claude'] as const;

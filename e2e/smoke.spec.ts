@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { createRunner } from '../server/exec.ts';
 
 const dir = process.env.E2E_DIR!;
 const projects = path.join(dir, 'projects');
@@ -412,6 +413,40 @@ test('discovers a Merge Request in the Inbox, adopts it as a Work Item, and open
   await expect(mrs.getByRole('link', { name: 'Open app MR !77 on the Forge' })).toBeVisible();
   await mrs.getByRole('button', { name: 'Pipeline for app MR !77' }).click();
   await expect(mrs.getByText('compile')).toBeVisible();
+});
+
+test('searches for a remote-only branch and creates a worktree from it', async ({ page }) => {
+  // A branch pushed to origin after the clone: only a fetch makes it known locally.
+  const seedDir = path.join(dir, 'seed');
+  const g = async (...args: string[]) => {
+    const r = await createRunner().run('git', ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: seedDir });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  };
+  await g('checkout', '-q', '-b', 'topic/remote-search');
+  await g('commit', '-q', '--allow-empty', '-m', 'remote work');
+  await g('push', '-q', path.join(dir, 'origin.git'), 'topic/remote-search');
+
+  await page.goto('/');
+  await page.keyboard.press('n');
+  const form = page.getByRole('form', { name: 'New Work Item' });
+  await form.getByLabel('Key', { exact: true }).fill('E2E-2');
+  await form.getByLabel('Title').fill('Remote branch');
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('link', { name: /^E2E-2 Remote branch/ }).click();
+
+  const section = page.getByRole('region', { name: 'Worktrees' });
+  await section.getByLabel('Repository').selectOption({ label: 'app' });
+  await section.getByRole('button', { name: 'Existing branch' }).click();
+  const combo = section.getByRole('combobox', { name: 'Existing branch' });
+  await combo.fill('REMOTE-SEARCH');
+  const option = section.getByRole('option', { name: 'topic/remote-search' });
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(combo).toHaveValue('topic/remote-search');
+  await section.getByRole('button', { name: 'Create worktree' }).click();
+
+  await expect(section.getByText('topic/remote-search').first()).toBeVisible();
+  expect(fs.existsSync(path.join(projects, '.worktrees', 'app', 'E2E-2-remote-branch', '.git'))).toBe(true);
 });
 
 test('says so when the server goes away', async ({ page }) => {

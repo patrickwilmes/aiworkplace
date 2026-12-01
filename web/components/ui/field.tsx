@@ -1,4 +1,4 @@
-import { cloneElement, useId, type InputHTMLAttributes, type ReactElement, type SelectHTMLAttributes } from 'react';
+import { cloneElement, forwardRef, useId, type InputHTMLAttributes, type ReactElement, type SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 const control =
@@ -19,9 +19,10 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => (
-  <input className={cn(control, className)} {...p} />
-);
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
+  <input ref={ref} className={cn(control, className)} {...p} />
+));
+Input.displayName = 'Input';
 export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => (
   <select className={cn(control, className)} {...p} />
 );
