@@ -23,6 +23,17 @@ describe('work items', () => {
     expect(list).toHaveLength(1);
   });
 
+  it('supports the Testing status: create in it, move to and from it', async () => {
+    const app = await boot();
+    const c = (await post(app, { key: 'T-1', title: 't', status: 'Testing' })).json();
+    expect(c.status).toBe('Testing');
+    const patch = (status: string) =>
+      app.inject({ method: 'PATCH', url: `/api/work-items/${c.id}`, headers: HOST, payload: { status } });
+    expect((await patch('Done')).json().status).toBe('Done');
+    expect((await patch('Testing')).json().status).toBe('Testing');
+    expect((await patch('In review')).json().status).toBe('In review');
+  });
+
   it('rejects a duplicate key with a clear message, case-insensitively', async () => {
     const app = await boot();
     await post(app, { key: 'ABC-1', title: 'one' });

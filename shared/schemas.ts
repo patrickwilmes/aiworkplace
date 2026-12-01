@@ -114,6 +114,7 @@ export const WORK_ITEM_STATUSES = [
   'Ready',
   'In progress',
   'In review',
+  'Testing',
   'Done',
   'Archived',
 ] as const;

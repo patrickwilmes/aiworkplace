@@ -7,12 +7,14 @@ export type MrState = 'none' | 'open' | 'draft' | 'merged' | 'closed' | 'unknown
 
 const BEFORE_REVIEW = new Set<WorkItemStatus>(['Inbox', 'Specifying', 'Ready', 'In progress']);
 
+const BEFORE_TESTING = new Set<WorkItemStatus>([...BEFORE_REVIEW, 'In review']);
+
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /**
  * Pure rules. Manual status always wins: a suggestion is only produced when it would change the
  * status, and never for archived items.
- *  - every Link has a merged Merge Request  -> suggest Done
+ *  - every Link has a merged Merge Request  -> suggest Testing while before Testing, Done from Testing
  *  - otherwise a non-draft open request exists while the item is before review -> suggest In review
  */
 export function deriveStatus(status: WorkItemStatus, states: MrState[]): Pick<DerivedStatus, 'aggregate' | 'suggestion'> {
@@ -39,7 +41,8 @@ export function deriveStatus(status: WorkItemStatus, states: MrState[]): Pick<De
   let suggestion: DerivedStatus['suggestion'] = null;
   if (status !== 'Archived') {
     if (links > 0 && merged === links && status !== 'Done') {
-      suggestion = { to: 'Done', reason: links === 1 ? 'The Merge Request is merged.' : `All ${links} Merge Requests are merged.` };
+      const to = BEFORE_TESTING.has(status) ? 'Testing' : 'Done';
+      suggestion = { to, reason: links === 1 ? 'The Merge Request is merged.' : `All ${links} Merge Requests are merged.` };
     } else if (open > 0 && BEFORE_REVIEW.has(status)) {
       suggestion = { to: 'In review', reason: `${plural(open, 'Merge Request')} ${open === 1 ? 'is' : 'are'} open for review.` };
     }
