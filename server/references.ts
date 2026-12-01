@@ -19,3 +19,7 @@ export function addReference(d: Db, workItemId: number, input: { title: string; 
     .get();
   return row ?? null;
 }
+
+export function deleteReference({ db }: Db, id: number): boolean {
+  return !!db.delete(references).where(eq(references.id, id)).returning().get();
+}

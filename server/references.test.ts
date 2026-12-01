@@ -83,3 +83,26 @@ describe('references: add and list', () => {
     expect(left.c).toBe(0);
   });
 });
+
+describe('references: remove', () => {
+  it('removes one Reference, keeps the others in order, and 404s once gone', async () => {
+    const { call, item } = await boot();
+    const base = `/api/work-items/${item.id}/references`;
+    for (const [i, n] of ['A', 'B', 'C'].entries()) await call('POST', base, { title: n, url: `https://x.io/${i}` });
+    const list = (await call('GET', base)).json() as { id: number; title: string }[];
+    const del = await call('DELETE', `/api/references/${list[1]!.id}`);
+    expect(del.statusCode).toBe(204);
+    expect((await call('GET', base)).json().map((r: { title: string }) => r.title)).toEqual(['A', 'C']);
+    expect((await call('DELETE', `/api/references/${list[1]!.id}`)).statusCode).toBe(404);
+    expect((await call('DELETE', '/api/references/9999')).statusCode).toBe(404);
+  });
+
+  it('does not change last-activity, and works on an archived Work Item', async () => {
+    const { call, item, app } = await boot();
+    const ref = (await call('POST', `/api/work-items/${item.id}/references`, { title: 't', url: 'https://x.io' })).json();
+    app.ctx.db.sqlite.prepare("update work_items set status = 'Archived' where id = ?").run(item.id);
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await call('DELETE', `/api/references/${ref.id}`)).statusCode).toBe(204);
+    expect((await call('GET', `/api/work-items/${item.id}`)).json().lastActivityAt).toBe(item.lastActivityAt);
+  });
+});
