@@ -738,6 +738,8 @@ export const ChecklistSection = z.object({
   skipped: z.boolean(),
 });
 export type ChecklistSection = z.infer<typeof ChecklistSection>;
+export const ChecklistSectionList = z.array(ChecklistSection);
+
 export const WorkItemProgress = z.object({
   workItemId: z.number().int(),
   status: WorkItemStatus,
@@ -750,6 +752,5 @@ export const WorkItemProgress = z.object({
     skippedOpen: z.number().int(),
   })),
 });
-export const WorkItemProgressList = z.array(WorkItemProgress);
 export type WorkItemProgress = z.infer<typeof WorkItemProgress>;
-export const ChecklistSectionList = z.array(ChecklistSection);
+export const WorkItemProgressList = z.array(WorkItemProgress);
