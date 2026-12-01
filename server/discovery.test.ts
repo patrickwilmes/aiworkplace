@@ -95,6 +95,72 @@ describe('Inbox Merge Request discovery', () => {
     expect(db.select().from(links).all()).toEqual([]);
   });
 
+  describe('auto-attach', () => {
+    type T = Awaited<ReturnType<typeof boot>>['t'];
+    const item = (t: T, key: string, jiraKey: string | null = null) =>
+      t.app.ctx.db.db.insert(workItems).values({ key, title: key, jiraKey, status: 'In progress', createdAt: 1, updatedAt: 1, lastActivityAt: 1 } as never).returning().get();
+    const link = (t: T, workItemId: number, repo: string, branch: string) =>
+      t.app.ctx.db.db.insert(links).values({ workItemId, repoPath: repo, branch, worktreePath: null, createdAt: 1 } as never).returning().get();
+    const allLinks = (t: T) => t.app.ctx.db.db.select().from(links).all();
+
+    it('attaches an Authored MR to the Link with the same branch and drops it from the Inbox', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      const l = link(t, item(t, 'W-1').id, repo, 'feat/x');
+      forge.open.mergeRequests = [mr(3, { authorLogin: 'me', sourceBranch: 'feat/x' })];
+      expect((await refresh()).mergeRequests).toEqual([]);
+      expect(JSON.parse(allLinks(t).find((x) => x.id === l.id)!.mrRef!)).toMatchObject({ forge: 'gitlab', number: 3 });
+    });
+
+    it('attaches by Jira key in the branch via a new branch-only Link', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      const w = item(t, 'W-1', 'ABC-12');
+      forge.open.mergeRequests = [mr(4, { authorLogin: 'me', sourceBranch: 'feature/abc-12-thing' })];
+      expect((await refresh()).mergeRequests).toEqual([]);
+      const ls = allLinks(t);
+      expect(ls).toHaveLength(1);
+      expect(ls[0]).toMatchObject({ workItemId: w.id, repoPath: repo, branch: 'feature/abc-12-thing', worktreePath: null });
+      expect(JSON.parse(ls[0]!.mrRef!).number).toBe(4);
+    });
+
+    it('attaches by Jira key found in any commit message', async () => {
+      const { t, forge, refresh } = await boot();
+      const w = item(t, 'W-1', 'ABC-12');
+      forge.open.mergeRequests = [mr(5, { authorLogin: 'me', commits: [{ authorEmails: [], message: 'x' }, { authorEmails: [], message: 'ABC-12: fix' }] })];
+      await refresh();
+      expect(allLinks(t)[0]).toMatchObject({ workItemId: w.id, branch: 'branch-5' });
+    });
+
+    it('does not match a longer key that merely contains the Jira key', async () => {
+      const { t, forge, refresh } = await boot();
+      item(t, 'W-1', 'ABC-1');
+      forge.open.mergeRequests = [mr(6, { authorLogin: 'me', sourceBranch: 'feature/ABC-12-thing' })];
+      expect((await refresh()).mergeRequests).toHaveLength(1);
+      expect(allLinks(t)).toEqual([]);
+    });
+
+    it('attaches an MR to one Link only, branch match winning over Jira key', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      const byKey = item(t, 'W-1', 'ABC-12');
+      const byBranch = item(t, 'W-2');
+      const l = link(t, byBranch.id, repo, 'feature/ABC-12-x');
+      forge.open.mergeRequests = [mr(7, { authorLogin: 'me', sourceBranch: 'feature/ABC-12-x' })];
+      await refresh();
+      await refresh();
+      const ls = allLinks(t);
+      expect(ls.filter((x) => x.mrRef)).toHaveLength(1);
+      expect(ls.find((x) => x.mrRef)!.id).toBe(l.id);
+      expect(ls.some((x) => x.workItemId === byKey.id)).toBe(false);
+    });
+
+    it('never attaches a Review Request', async () => {
+      const { t, forge, refresh, repo } = await boot();
+      link(t, item(t, 'W-1', 'ABC-12').id, repo, 'feat/x');
+      forge.open.mergeRequests = [mr(8, { authorLogin: 'colleague', assigneeLogins: ['me'], sourceBranch: 'feat/x' })];
+      expect((await refresh()).mergeRequests).toHaveLength(1);
+      expect(allLinks(t).every((x) => !x.mrRef)).toBe(true);
+    });
+  });
+
   it('works through the GitHub CLI too', async () => {
     const { forge, refresh } = await boot('github');
     forge.open.mergeRequests = [mr(5, { authorLogin: 'me', url: 'https://github.com/me/app/pull/5' })];

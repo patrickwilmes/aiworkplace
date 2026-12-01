@@ -1,7 +1,8 @@
 import path from 'node:path';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { InboxMergeRequest } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
-import { links } from './db/schema.ts';
+import { links, workItems } from './db/schema.ts';
 import type { OpenMergeRequest, OpenMergeRequestListing } from './forge.ts';
 import { isDirectory } from './launch.ts';
 import { repoForge } from './push.ts';
@@ -32,14 +33,46 @@ export interface DiscoveryResult {
   error: string | null;
 }
 
+const mrKey = (repoPath: string, forge: string, number: number) => `${repoPath}\n${forge}\n${number}`;
+
 const attachedKeys = (ctx: AppContext): Set<string> => {
   const keys = new Set<string>();
   for (const l of ctx.db.db.select({ repoPath: links.repoPath, mrRef: links.mrRef }).from(links).all()) {
     const ref = parseMrRef(l.mrRef);
-    if (ref) keys.add(`${l.repoPath}\n${ref.forge}\n${ref.number}`);
+    if (ref) keys.add(mrKey(l.repoPath, ref.forge, ref.number));
   }
   return keys;
 };
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** True when `key` appears in `text` as a whole Jira key (ABC-1 does not match ABC-12). */
+const containsKey = (text: string, key: string) => new RegExp(`(^|[^A-Za-z0-9])${escapeRe(key)}(?![0-9])`, 'i').test(text);
+
+/**
+ * Attaches an Authored MR to one Link: the Link on the same branch first, then the Work Item whose
+ * Jira key is in the branch or any commit (via a new branch-only Link). Returns whether it attached.
+ */
+function attachAuthored(ctx: AppContext, repoPath: string, forge: string, mr: OpenMergeRequest, now: number): boolean {
+  const { db } = ctx.db;
+  const mrRef = JSON.stringify({ forge, number: mr.number, url: mr.url });
+  const byBranch = db.select({ id: links.id }).from(links)
+    .where(and(eq(links.repoPath, repoPath), eq(links.branch, mr.sourceBranch), isNull(links.mrRef))).orderBy(links.id).get();
+  if (byBranch) {
+    db.update(links).set({ mrRef }).where(eq(links.id, byBranch.id)).run();
+    return true;
+  }
+  const texts = [mr.sourceBranch, ...mr.commits.map((c) => c.message)];
+  const item = db.select({ id: workItems.id, jiraKey: workItems.jiraKey }).from(workItems)
+    .where(ne(workItems.status, 'Archived')).orderBy(workItems.id).all()
+    .find((w) => w.jiraKey && texts.some((t) => containsKey(t, w.jiraKey!)));
+  if (!item) return false;
+  const existing = db.select({ id: links.id }).from(links)
+    .where(and(eq(links.workItemId, item.id), eq(links.repoPath, repoPath), eq(links.branch, mr.sourceBranch))).get();
+  if (existing) return false;
+  db.insert(links).values({ workItemId: item.id, repoPath, branch: mr.sourceBranch, worktreePath: null, mrRef, createdAt: now }).run();
+  return true;
+}
 
 /** Lists open Merge Requests live through the forge CLIs; nothing is stored (ADR 0003). */
 export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): Promise<DiscoveryResult> {
@@ -64,9 +97,13 @@ export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): 
       const listing = await adapter.listOpenMergeRequests(repoPath, since);
       for (const mr of listing.mergeRequests) {
         if (Date.parse(mr.updatedAt) < Date.parse(since)) continue;
-        if (attached.has(`${repoPath}\n${forge}\n${mr.number}`)) continue;
+        if (attached.has(mrKey(repoPath, forge, mr.number))) continue;
         const kind = classify(mr, listing, gitEmail);
         if (!kind) continue;
+        if (kind === 'authored' && attachAuthored(ctx, repoPath, forge, mr, now)) {
+          attached.add(mrKey(repoPath, forge, mr.number));
+          continue;
+        }
         found.push(InboxMergeRequest.parse({
           forge, repoPath, repoName: name, number: mr.number, title: mr.title, url: mr.url, draft: mr.draft,
           sourceBranch: mr.sourceBranch, author: mr.authorLogin, kind, updatedAt: mr.updatedAt,
