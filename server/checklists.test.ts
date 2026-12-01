@@ -278,3 +278,34 @@ describe('backward-move resets', () => {
     expect((await sections(app, wi.id)).filter((s) => s.skipped)).toEqual([]);
   });
 });
+
+describe('card progress', () => {
+  const progress = async (app: App) =>
+    (await app.inject({ method: 'GET', url: '/api/work-items/progress', headers: HOST })).json() as
+      { workItemId: number; status: string; segments: { status: string; state: string; total: number; ticked: number; skippedOpen: number }[] }[];
+  const patch = (app: App, id: number, payload: object) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload });
+
+  it('reports counts, current Status and skipped markers, and excludes Awaiting Deploy while off', async () => {
+    const app = await boot();
+    const list = (await setList(app, 'Ready', [{ text: 'a' }, { text: 'b' }])).json().checklists.Ready as { id: string }[];
+    await setList(app, 'In progress', [{ text: 'c' }, { text: 'd' }]);
+    await setList(app, 'Awaiting Deploy', [{ text: 'e' }]);
+    const wi = await create(app, 'Ready');
+    await tick(app, wi.id, list[0]!.id);
+    let p = (await progress(app)).find((x) => x.workItemId === wi.id)!;
+    expect(p.status).toBe('Ready');
+    expect(p.segments.map((s) => s.status)).toEqual(['Inbox', 'Specifying', 'Ready', 'In progress', 'In review', 'Testing', 'Done']);
+    expect(p.segments.find((s) => s.status === 'Ready')).toMatchObject({ state: 'current', total: 2, ticked: 1, skippedOpen: 0 });
+    expect(p.segments.find((s) => s.status === 'In progress')).toMatchObject({ state: 'future', total: 2, ticked: 0 });
+
+    const res = await patch(app, wi.id, { status: 'In review', acknowledgedSkips: ['Ready', 'In progress'] });
+    expect(res.statusCode).toBe(200);
+    p = (await progress(app)).find((x) => x.workItemId === wi.id)!;
+    expect(p.segments.find((s) => s.status === 'Ready')).toMatchObject({ state: 'past', skippedOpen: 1 });
+    expect(p.segments.find((s) => s.status === 'In progress')).toMatchObject({ state: 'past', skippedOpen: 2 });
+    await tick(app, wi.id, list[1]!.id);
+    p = (await progress(app)).find((x) => x.workItemId === wi.id)!;
+    expect(p.segments.find((s) => s.status === 'Ready')!.skippedOpen).toBe(0);
+  });
+});
