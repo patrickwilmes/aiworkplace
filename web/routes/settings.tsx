@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Settings, SettingsResponse } from '@shared/schemas';
+import { effectiveStatuses, Settings, SettingsResponse, WORK_ITEM_STATUSES, type WorkItemStatus } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,63 @@ function TokenForm({ isSet, label, path, hint }: { isSet: boolean; label: string
       <p className="text-xs text-muted-foreground">Stored in the macOS Keychain only. It is never shown again or saved to disk.{hint ? ` ${hint}` : ''}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </form>
+  );
+}
+
+type Item = { id?: string; text: string };
+
+/** Editable Status Checklist template for one Status. Every edit sends the whole ordered list. */
+function ChecklistEditor({ status, items }: { status: WorkItemStatus; items: Item[] }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (next: Item[]) => apiSend('PUT', `/api/settings/checklists/${encodeURIComponent(status)}`, { items: next }, SettingsResponse),
+    onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
+    onError: (e) => setError(e.message),
+  });
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...items];
+    [next[i], next[i + d]] = [next[i + d]!, next[i]!];
+    save.mutate(next);
+  };
+  return (
+    <section aria-label={`Checklist: ${status}`} className="space-y-1">
+      <h3 className="text-sm font-medium">{status}</h3>
+      <ul className="space-y-1">
+        {items.map((it, i) => (
+          <li key={it.id} className="flex items-center gap-2">
+            <Input
+              aria-label={`Rename: ${it.text}`}
+              defaultValue={it.text}
+              maxLength={200}
+              onBlur={(e) => {
+                const text = e.target.value.trim();
+                if (text === it.text) return;
+                if (!text) { e.target.value = it.text; setError('Item text is required'); return; }
+                save.mutate(items.map((x, j) => (j === i ? { ...x, text } : x)));
+              }}
+            />
+            <Button variant="ghost" type="button" aria-label={`Move up: ${it.text}`} disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
+            <Button variant="ghost" type="button" aria-label={`Move down: ${it.text}`} disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</Button>
+            <Button variant="ghost" type="button" aria-label={`Delete: ${it.text}`} onClick={() => save.mutate(items.filter((_, j) => j !== i))}>✕</Button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const text = String(new FormData(form).get('text') ?? '').trim();
+          if (!text) { setError('Item text is required'); return; }
+          save.mutate([...items, { text }], { onSuccess: () => form.reset() });
+        }}
+      >
+        <Input name="text" aria-label={`Add item to ${status}`} placeholder="Add a Checklist Item" maxLength={200} />
+        <Button type="submit" variant="outline">Add</Button>
+      </form>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </section>
   );
 }
 
@@ -112,6 +169,15 @@ export function SettingsPage() {
           {message && <p role={message.ok ? 'status' : 'alert'} className={message.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>{message.text}</p>}
         </div>
       </form>
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold">Status checklists</h2>
+        <p className="text-xs text-muted-foreground">Required steps per Status, present on every Work Item in that Status.</p>
+        {WORK_ITEM_STATUSES.filter((s) => s !== 'Archived').map((s) => (
+          <div key={`${s}:${JSON.stringify(data.checklists[s] ?? [])}`} className={!effectiveStatuses(data.awaitingDeployEnabled).includes(s) ? 'opacity-60' : undefined}>
+            <ChecklistEditor status={s} items={data.checklists[s] ?? []} />
+          </div>
+        ))}
+      </div>
       <TokenForm isSet={data.jiraTokenSet} label="Jira API token" path="/api/settings/jira-token" />
       <TokenForm
         isSet={data.feedbackTokenSet}

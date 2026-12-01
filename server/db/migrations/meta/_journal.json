@@ -57,6 +57,13 @@
       "when": 1796101549033,
       "tag": "0007_tricky_photon",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796105556180,
+      "tag": "0008_first_gravity",
+      "breakpoints": true
     }
   ]
 }

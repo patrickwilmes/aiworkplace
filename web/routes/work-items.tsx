@@ -10,7 +10,7 @@ import { AttentionStrip } from '@/components/attention-strip';
 import { DerivedStatusBar } from '@/components/derived-status';
 import { ArchiveSection } from '@/components/archive-panel';
 import { Links } from '@/components/links';
-import { Notes, References, SpecPath, Todos } from '@/components/work-item-extras';
+import { Notes, References, SpecPath, StatusChecklists, Todos } from '@/components/work-item-extras';
 
 function ago(ts: number) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60_000));
@@ -205,6 +205,7 @@ export function WorkItemDetailPage({ id }: { id: string }) {
       <div inert={data.status === 'Archived'} className="space-y-6">
         <Links item={data} />
         <SpecPath item={data} />
+        <StatusChecklists workItemId={data.id} />
         <Todos workItemId={data.id} />
         <Notes item={data} />
       </div>

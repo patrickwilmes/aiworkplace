@@ -1,0 +1,49 @@
+import { and, eq, notInArray } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { effectiveStatuses, type ChecklistSection, type ChecklistTemplateBody, type Settings, type WorkItemStatus } from '../shared/schemas.ts';
+import type { Db } from './db/index.ts';
+import { checklistTicks } from './db/schema.ts';
+
+type Template = Settings['checklists'];
+
+/** Replaces a Status's template, keeping ids of existing items so ticks survive rename and reorder. */
+export function applyTemplate(checklists: Template, status: string, body: ChecklistTemplateBody): Template {
+  const existing = new Set((checklists[status] ?? []).map((i) => i.id));
+  const seen = new Set<string>();
+  const items = body.items.map((i) => {
+    const id = i.id && existing.has(i.id) && !seen.has(i.id) ? i.id : randomUUID();
+    seen.add(id);
+    return { id, text: i.text };
+  });
+  return { ...checklists, [status]: items };
+}
+
+/** Deleting an item drops its ticks. */
+export function pruneTicks({ db }: Db, checklists: Template): void {
+  const live = Object.values(checklists).flatMap((l) => l.map((i) => i.id));
+  if (live.length) db.delete(checklistTicks).where(notInArray(checklistTicks.itemId, live)).run();
+  else db.delete(checklistTicks).run();
+}
+
+/** Every effective Status except Archived, with its live template and this Work Item's ticks. */
+export function checklistSections(d: Db, workItemId: number, current: WorkItemStatus, settings: Settings): ChecklistSection[] {
+  const ticked = new Set(d.db.select().from(checklistTicks).where(eq(checklistTicks.workItemId, workItemId)).all().map((t) => t.itemId));
+  const order = effectiveStatuses(settings.awaitingDeployEnabled);
+  const at = order.indexOf(current);
+  return order.filter((s) => s !== 'Archived').map((status, i) => ({
+    status,
+    state: current === 'Archived' || i < at ? 'past' : i === at ? 'current' : 'future',
+    items: (settings.checklists[status] ?? []).map((it) => ({ id: it.id, text: it.text, ticked: ticked.has(it.id) })),
+  }));
+}
+
+export type TickResult = 'ok' | 'not_found' | 'locked';
+
+export function setTick(d: Db, workItemId: number, current: WorkItemStatus, settings: Settings, itemId: string, value: boolean, now = Date.now()): TickResult {
+  const section = checklistSections(d, workItemId, current, settings).find((s) => s.items.some((i) => i.id === itemId));
+  if (!section) return 'not_found';
+  if (section.state === 'future') return 'locked';
+  if (value) d.db.insert(checklistTicks).values({ workItemId, itemId, tickedAt: now }).onConflictDoNothing().run();
+  else d.db.delete(checklistTicks).where(and(eq(checklistTicks.workItemId, workItemId), eq(checklistTicks.itemId, itemId))).run();
+  return 'ok';
+}
