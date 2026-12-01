@@ -346,6 +346,8 @@ describe('dangling links (ADR-0001)', () => {
   });
 });
 
+type BranchRow = { name: string; local: boolean; remote: boolean; disabled: boolean; reason: string | null };
+
 describe('existing branches', () => {
   async function remoteBranch(f: Awaited<ReturnType<typeof fixture>>, name: string) {
     await git(f.seed, 'checkout', '-q', '-b', name);
@@ -353,8 +355,8 @@ describe('existing branches', () => {
     await git(f.seed, 'push', '-q', f.origin, name);
     await git(f.seed, 'checkout', '-q', 'main');
   }
-  const branches = (call: Awaited<ReturnType<typeof boot>>['call'], id: number, repo: string) =>
-    call('GET', `/api/work-items/${id}/branches?repoPath=${encodeURIComponent(repo)}`);
+  const branches = (call: Awaited<ReturnType<typeof boot>>['call'], id: number, repo: string, fetch = false) =>
+    call('GET', `/api/work-items/${id}/branches?repoPath=${encodeURIComponent(repo)}${fetch ? '&fetch=1' : ''}`);
 
   it('lists local and remote branches merged by name, disabling checked-out and linked ones', async () => {
     const f = await fixture();
@@ -374,7 +376,7 @@ describe('existing branches', () => {
 
     const res = await branches(call, wi.id, f.repo);
     expect(res.statusCode).toBe(200);
-    const list = res.json() as { name: string; local: boolean; remote: boolean; disabled: boolean; reason: string | null }[];
+    const list = (res.json() as { branches: BranchRow[] }).branches;
     const by = Object.fromEntries(list.map((b) => [b.name, b]));
     expect(list.map((b) => b.name)).toEqual([...new Set(list.map((b) => b.name))]);
     expect(by['HEAD']).toBeUndefined();
@@ -389,6 +391,35 @@ describe('existing branches', () => {
     await app.close();
   });
 
+  it('fetches before listing so a branch pushed after the clone appears', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    const wi = await item('K-30', 'fresh');
+    await remoteBranch(f, 'pushed-later');
+    const stale = (await branches(call, wi.id, f.repo)).json();
+    expect(stale.branches.map((b: { name: string }) => b.name)).not.toContain('pushed-later');
+    expect(stale.fetchError).toBeNull();
+    const fresh = (await branches(call, wi.id, f.repo, true)).json();
+    expect(fresh.branches.find((b: { name: string }) => b.name === 'pushed-later')).toMatchObject({ remote: true, local: false });
+    expect(fresh.fetchError).toBeNull();
+    await app.close();
+  });
+
+  it('reports a failed fetch without failing the listing', async () => {
+    const f = await fixture();
+    const { app, call, item, manage } = await boot(f.projects);
+    await manage(f.repo);
+    const wi = await item('K-31', 'offline');
+    await git(f.repo, 'remote', 'set-url', 'origin', path.join(f.base, 'missing.git'));
+    const res = await branches(call, wi.id, f.repo, true);
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(typeof body.fetchError).toBe('string');
+    expect(body.branches.map((b: { name: string }) => b.name)).toContain('main');
+    await app.close();
+  });
+
   it('keeps a branch linked only to another Work Item selectable once its worktree is gone', async () => {
     const f = await fixture();
     const { app, call, item, manage } = await boot(f.projects);
@@ -399,9 +430,9 @@ describe('existing branches', () => {
     const created = await call('POST', `/api/work-items/${a.id}/worktrees`, { repoPath: f.repo, existingBranch: 'shared' });
     const wtPath = created.json()[0].worktreePath as string;
     await git(f.repo, 'worktree', 'remove', '--force', wtPath);
-    const res = (await branches(call, b.id, f.repo)).json() as { name: string; disabled: boolean }[];
+    const res = (await branches(call, b.id, f.repo)).json().branches as { name: string; disabled: boolean }[];
     expect(res.find((x) => x.name === 'shared')!.disabled).toBe(false);
-    const own = (await branches(call, a.id, f.repo)).json() as { name: string; disabled: boolean; reason: string }[];
+    const own = (await branches(call, a.id, f.repo)).json().branches as { name: string; disabled: boolean; reason: string }[];
     const mine = own.find((x) => x.name === 'shared')!;
     expect(mine.disabled).toBe(true);
     expect(mine.reason).toContain('linked to this Work Item');

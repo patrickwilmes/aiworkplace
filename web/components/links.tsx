@@ -7,6 +7,7 @@ import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
 import { Input, Select } from '@/components/ui/field';
 import { PipelineDetail, StatusBadge } from '@/components/pipeline-view';
 
@@ -145,12 +146,25 @@ export function Links({ item }: { item: WorkItem }) {
   const folderName = worktreeName(item.key, item.title);
   const defaultBranch = selected ? `${selected.managed!.branchPrefix}${folderName}` : '';
   const branchName = branchEdit ?? defaultBranch;
-  const branches = useQuery({
-    queryKey: ['work-items', String(item.id), 'branches', repoPath],
-    queryFn: () => apiGet(`/api/work-items/${item.id}/branches?repoPath=${encodeURIComponent(repoPath)}`, BranchList),
-    enabled: !!repoPath && mode === 'create' && branchKind === 'existing',
+  const branchesUrl = `/api/work-items/${item.id}/branches?repoPath=${encodeURIComponent(repoPath)}`;
+  const branchesEnabled = !!repoPath && mode === 'create';
+  // Local refs show immediately; the fetching query fills in remote-only branches when it finishes.
+  const localBranches = useQuery({
+    queryKey: ['work-items', String(item.id), 'branches', repoPath, 'local'],
+    queryFn: () => apiGet(branchesUrl, BranchList),
+    enabled: branchesEnabled,
     retry: false,
   });
+  const fetchedBranches = useQuery({
+    queryKey: ['work-items', String(item.id), 'branches', repoPath, 'fetched'],
+    queryFn: () => apiGet(`${branchesUrl}&fetch=1`, BranchList),
+    enabled: branchesEnabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const branchList = fetchedBranches.data ?? localBranches.data;
+  const fetchWarning = fetchedBranches.error?.message ?? fetchedBranches.data?.fetchError ?? null;
+  const branchError = fetchedBranches.data ? null : localBranches.error?.message ?? null;
   const linkedPaths = new Set(links.data?.map((l) => l.worktreePath));
   const attachable = selected?.worktrees.filter((w) => !w.isMain && !w.prunable && w.branch && !linkedPaths.has(w.path)) ?? [];
 
@@ -239,13 +253,22 @@ export function Links({ item }: { item: WorkItem }) {
                 )
               ) : (
                 <>
-                  <Select aria-label="Existing branch" className="w-96" value={existingBranch} disabled={!repoPath} onChange={(e) => setExistingBranch(e.target.value)}>
-                    <option value="">{repoPath ? (branches.isPending ? 'Loading branches…' : 'Choose a branch…') : 'Choose a Repository first'}</option>
-                    {branches.data?.map((b) => (
-                      <option key={b.name} value={b.name} disabled={b.disabled}>{b.name}{b.reason ? ` — ${b.reason}` : ''}</option>
-                    ))}
-                  </Select>
-                  {branches.error && <p role="alert" className="text-sm text-destructive">{branches.error.message}</p>}
+                  <div className="flex items-start gap-2">
+                    <Combobox
+                      label="Existing branch"
+                      className="w-96"
+                      value={existingBranch}
+                      onChange={setExistingBranch}
+                      disabled={!repoPath}
+                      placeholder={repoPath ? (branchList ? 'Search branches…' : 'Loading branches…') : 'Choose a Repository first'}
+                      options={branchList?.branches.map((b) => ({ value: b.name, disabled: b.disabled, hint: b.reason })) ?? []}
+                    />
+                    <Button variant="outline" disabled={!repoPath || fetchedBranches.isFetching} onClick={() => void fetchedBranches.refetch()}>
+                      {fetchedBranches.isFetching ? 'Fetching…' : 'Refresh branches'}
+                    </Button>
+                  </div>
+                  {branchError && <p role="alert" className="text-sm text-destructive">{branchError}</p>}
+                  {fetchWarning && <p role="status" className="text-sm text-amber-600">Could not fetch from origin; showing branches known locally. {fetchWarning}</p>}
                   <p className="text-xs text-muted-foreground">
                     A remote-only branch becomes a local branch tracking <code>origin/&lt;name&gt;</code>; a local branch is checked out untouched, in the folder <code>{folderName}</code>.
                   </p>
