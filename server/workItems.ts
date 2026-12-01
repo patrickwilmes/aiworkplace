@@ -47,7 +47,7 @@ export function createWorkItem(d: Db, body: CreateWorkItemBody, now = Date.now()
 
 export function updateWorkItem(d: Db, id: number, body: UpdateWorkItemBody, now = Date.now()): WorkItem | null {
   const { db } = d;
-  const patch = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
+  const patch = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== undefined && k !== 'acknowledgedSkips'));
   const row = db.update(workItems)
     .set({ ...patch, updatedAt: now, lastActivityAt: now })
     .where(eq(workItems.id, id)).returning().get();

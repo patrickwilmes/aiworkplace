@@ -109,3 +109,14 @@ export const checklistTicks = sqliteTable(
   },
   (t) => [uniqueIndex('checklist_ticks_pk').on(t.workItemId, t.itemId)],
 );
+
+/** A Status a forward jump skipped or left with unticked items, acknowledged on purpose. Skipped Status is derived from these plus live ticks. */
+export const skipAcknowledgements = sqliteTable(
+  'skip_acknowledgements',
+  {
+    workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+    status: text('status').notNull(),
+    acknowledgedAt: integer('acknowledged_at').notNull(),
+  },
+  (t) => [uniqueIndex('skip_acknowledgements_pk').on(t.workItemId, t.status)],
+);
