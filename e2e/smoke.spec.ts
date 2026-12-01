@@ -322,7 +322,7 @@ test('adds, validates and removes a Reference on a Work Item', async ({ page }) 
   await expect(section.getByText('No References yet')).toBeVisible();
 });
 
-test('says so when the server goes away',async ({ page }) => {
+test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
   await page.reload();
