@@ -11,7 +11,7 @@ import {
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
 import { createKeychainStore, FEEDBACK_TOKEN, JIRA_TOKEN, type SecretStore } from './secrets.ts';
-import { applyTemplate, checklistSections, pruneTicks, recordSkips, setTick } from './checklists.ts';
+import { applyTemplate, checklistSections, pruneTicks, recordSkips, resetForBackwardMove, setTick } from './checklists.ts';
 import { addReference, deleteReference, listReferences } from './references.ts';
 import { addTodo, deleteTodo, listTodos, reorderTodos, updateTodo } from './todos.ts';
 import {
@@ -388,6 +388,7 @@ export async function buildApp(opts: AppOptions) {
     }
     const item = updateWorkItem(ctx.db, idOf(req), parsed.data);
     if (!item) return reply.code(404).send(notFound);
+    if (parsed.data.status !== undefined) resetForBackwardMove(ctx.db, item.id, before.status, parsed.data.status, ctx.config.load());
     recordSkips(ctx.db, item.id, skipped);
     ctx.hub.publish({ type: 'work-items' });
     return item;

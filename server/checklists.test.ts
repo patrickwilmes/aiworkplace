@@ -243,3 +243,37 @@ describe('acknowledged jumps and Skipped Statuses', () => {
     expect(await skipped(app, ok.json().id)).toEqual(['Inbox']);
   });
 });
+
+describe('backward-move resets', () => {
+  const move = (app: App, id: number, status: string, acknowledgedSkips?: string[]) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status, acknowledgedSkips } });
+  const ticked = async (app: App, id: number) =>
+    (await sections(app, id)).filter((s) => s.items.some((i) => i.ticked)).map((s) => s.status);
+
+  it('resets ticks from the landing Status through the Status left, keeping earlier ones', async () => {
+    const app = await boot();
+    for (const s of ['Inbox', 'Specifying', 'Ready', 'In progress']) await setList(app, s, [{ text: s }]);
+    const wi = await create(app);
+    for (const s of ['Inbox', 'Specifying', 'Ready']) {
+      await tick(app, wi.id, items(await sections(app, wi.id), s)[0]!.id);
+      expect((await move(app, wi.id, (({ Inbox: 'Specifying', Specifying: 'Ready', Ready: 'In progress' }) as Record<string, string>)[s]!)).statusCode).toBe(200);
+    }
+    await tick(app, wi.id, items(await sections(app, wi.id), 'In progress')[0]!.id);
+    expect(await ticked(app, wi.id)).toEqual(['Inbox', 'Specifying', 'Ready', 'In progress']);
+    expect((await move(app, wi.id, 'Specifying')).statusCode).toBe(200);
+    expect(await ticked(app, wi.id)).toEqual(['Inbox']);
+  });
+
+  it('clears skip acknowledgements and markers in the reset range', async () => {
+    const app = await boot();
+    await setList(app, 'Specifying', [{ text: 'b' }]);
+    await setList(app, 'Inbox', [{ text: 'a' }]);
+    const wi = await create(app);
+    await move(app, wi.id, 'In progress', ['Inbox', 'Specifying']);
+    expect((await sections(app, wi.id)).filter((s) => s.skipped).length).toBe(2);
+    await move(app, wi.id, 'Specifying');
+    expect((await sections(app, wi.id)).filter((s) => s.skipped).map((s) => s.status)).toEqual(['Inbox']);
+    await move(app, wi.id, 'Inbox');
+    expect((await sections(app, wi.id)).filter((s) => s.skipped)).toEqual([]);
+  });
+});
