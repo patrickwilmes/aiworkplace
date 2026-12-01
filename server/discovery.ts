@@ -133,7 +133,8 @@ export async function discoverMergeRequests(ctx: AppContext, now = Date.now()): 
       const listing = await adapter.listOpenMergeRequests(repoPath, since);
       for (const mr of listing.mergeRequests) {
         if (Date.parse(mr.updatedAt) < Date.parse(since)) continue;
-        if (attached.has(mrKey(repoPath, forge, mr.number)) || dismissed.has(mrKey(repoPath, forge, mr.number))) continue;
+        const key = mrKey(repoPath, forge, mr.number);
+        if (attached.has(key) || dismissed.has(key)) continue;
         const kind = classify(mr, listing, gitEmail);
         if (!kind) continue;
         if (kind === 'authored' && attachAuthored(ctx, repoPath, forge, mr, now)) {
