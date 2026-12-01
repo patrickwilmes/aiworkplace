@@ -3,6 +3,7 @@
  * spawning so they can be tested against recorded fixtures; see server/fixtures/.
  */
 import type { CiStatus, MergeRequestInfo, PipelineInfo, PipelineJob } from '../shared/schemas.ts';
+import type { ForgeViewer, OpenMergeRequest } from './forge.ts';
 
 export class ParseError extends Error {}
 
@@ -204,4 +205,54 @@ export function isSupportedVersion(cli: 'glab' | 'gh', output: string): boolean 
     if (v[i]! !== min[i]!) return v[i]! > min[i]!;
   }
   return true;
+}
+
+// ---------------- Open Merge Request discovery ----------------
+
+const loginList = (v: unknown, key: string): string[] =>
+  (Array.isArray(v) ? v : []).map((x) => str((x as Json | null)?.[key])).filter((x): x is string => !!x);
+
+export function parseGitlabViewer(json: unknown): ForgeViewer {
+  const u = obj(json, 'user');
+  const emails = [u.email, u.commit_email, u.public_email].map(str).filter((e): e is string => !!e && e.includes('@'));
+  return { login: need(u.username, 'username'), emails: [...new Set(emails)] };
+}
+
+export function parseGithubViewer(json: unknown): ForgeViewer {
+  const u = obj(json, 'user');
+  const email = str(u.email);
+  return { login: need(u.login, 'login'), emails: email ? [email] : [] };
+}
+
+export function parseGitlabOpenMr(mrJson: unknown, commitsJson: unknown): OpenMergeRequest {
+  const m = obj(mrJson, 'merge request');
+  return {
+    number: Number(m.iid),
+    title: need(m.title, 'title'),
+    url: need(m.web_url, 'web_url'),
+    draft: m.draft === true || m.work_in_progress === true,
+    sourceBranch: need(m.source_branch, 'source_branch'),
+    updatedAt: need(m.updated_at, 'updated_at'),
+    authorLogin: need(obj(m.author, 'author').username, 'author username'),
+    assigneeLogins: [...loginList(m.assignees, 'username'), ...loginList(m.reviewers, 'username')],
+    commits: arr(commitsJson, 'commits').map((c) => ({ authorEmails: [str(c.author_email)].filter((e): e is string => !!e), message: str(c.title) ?? '' })),
+  };
+}
+
+export function parseGithubOpenMrs(json: unknown): OpenMergeRequest[] {
+  return arr(json, 'pull requests').map((p) => ({
+    number: Number(p.number),
+    title: need(p.title, 'title'),
+    url: need(p.url, 'url'),
+    draft: p.isDraft === true,
+    sourceBranch: need(p.headRefName, 'headRefName'),
+    updatedAt: need(p.updatedAt, 'updatedAt'),
+    authorLogin: need(obj(p.author, 'author').login, 'author login'),
+    assigneeLogins: [...loginList(p.assignees, 'login'), ...loginList(p.reviewRequests, 'login')],
+    commits: (Array.isArray(p.commits) ? p.commits : []).map((c) => {
+      const commit = obj(c, 'commit');
+      const emails = (Array.isArray(commit.authors) ? commit.authors : []).map((a) => str((a as Json | null)?.email)).filter((e): e is string => !!e);
+      return { authorEmails: emails, message: str(commit.messageHeadline) ?? '' };
+    }),
+  }));
 }

@@ -1,0 +1,7 @@
+[
+  {
+    "iid": 21, "title": "PROJ-5: Rework search", "web_url": "https://git.corp.example/team/app/-/merge_requests/21",
+    "draft": true, "source_branch": "feature/PROJ-5-search", "updated_at": "2026-11-28T09:15:30.123Z",
+    "author": { "username": "someone" }, "assignees": [], "reviewers": [{ "username": "me" }]
+  }
+]

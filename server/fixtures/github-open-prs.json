@@ -1,0 +1,14 @@
+[
+  {
+    "number": 7, "title": "Add dark mode", "url": "https://github.com/me/app/pull/7", "isDraft": false,
+    "headRefName": "dark-mode", "updatedAt": "2026-11-27T10:00:00Z", "author": { "login": "me" },
+    "assignees": [], "reviewRequests": [{ "login": "someone" }],
+    "commits": [{ "messageHeadline": "Dark theme", "authors": [{ "login": "me", "email": "me@example.com" }] }]
+  },
+  {
+    "number": 8, "title": "Team PR", "url": "https://github.com/me/app/pull/8", "isDraft": true,
+    "headRefName": "team-pr", "updatedAt": "2026-11-26T10:00:00Z", "author": { "login": "other" },
+    "assignees": [{ "login": "me" }], "reviewRequests": [],
+    "commits": [{ "messageHeadline": "Work", "authors": [{ "login": "other", "email": "other@example.com" }] }]
+  }
+]
