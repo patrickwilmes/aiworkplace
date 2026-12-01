@@ -239,7 +239,7 @@ export function parseGitlabOpenMr(mrJson: unknown, commitsJson: unknown): OpenMe
   };
 }
 
-export function parseGithubOpenMrs(json: unknown): OpenMergeRequest[] {
+export function parseGithubOpenMrs(json: unknown, commitsByNumber?: Map<number, unknown>): OpenMergeRequest[] {
   return arr(json, 'pull requests').map((p) => ({
     number: Number(p.number),
     title: need(p.title, 'title'),
@@ -249,7 +249,7 @@ export function parseGithubOpenMrs(json: unknown): OpenMergeRequest[] {
     updatedAt: need(p.updatedAt, 'updatedAt'),
     authorLogin: need(obj(p.author, 'author').login, 'author login'),
     assigneeLogins: [...loginList(p.assignees, 'login'), ...loginList(p.reviewRequests, 'login')],
-    commits: (Array.isArray(p.commits) ? p.commits : []).map((c) => {
+    commits: (Array.isArray(commitsByNumber?.get(Number(p.number))) ? (commitsByNumber!.get(Number(p.number)) as unknown[]) : Array.isArray(p.commits) ? p.commits : []).map((c) => {
       const commit = obj(c, 'commit');
       const emails = (Array.isArray(commit.authors) ? commit.authors : []).map((a) => str((a as Json | null)?.email)).filter((e): e is string => !!e);
       return { authorEmails: emails, message: str(commit.messageHeadline) ?? '' };

@@ -145,9 +145,15 @@ function cliAdapter(cli: 'glab' | 'gh', runner: Runner): ForgeAdapter {
           return { viewer, mergeRequests };
         }
         const viewer = parseGithubViewer(await call(['api', 'user'], 'gh api user'));
-        const fields = 'number,title,url,isDraft,headRefName,updatedAt,author,assignees,reviewRequests,commits';
+        const fields = 'number,title,url,isDraft,headRefName,updatedAt,author,assignees,reviewRequests';
         const list = await call(['pr', 'list', '--state', 'open', '--limit', '100', '--search', `updated:>=${updatedAfter.slice(0, 10)}`, '--json', fields], 'gh pr list');
-        return { viewer, mergeRequests: parseGithubOpenMrs(list) };
+        const commitsByNumber = new Map<number, unknown>();
+        await Promise.all((Array.isArray(list) ? list : []).map(async (row) => {
+          const number = Number((row as { number?: unknown }).number);
+          const view = await call(['pr', 'view', String(number), '--json', 'commits'], 'gh pr view');
+          commitsByNumber.set(number, (view as { commits?: unknown } | null)?.commits);
+        }));
+        return { viewer, mergeRequests: parseGithubOpenMrs(list, commitsByNumber) };
       } catch (e) {
         if (e instanceof ParseError) throw new ForgeCliError(`${cli}: ${e.message}`);
         throw e;
