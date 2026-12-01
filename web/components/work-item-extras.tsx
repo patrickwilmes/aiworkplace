@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Todo, TodoList, WorkItem } from '@shared/schemas';
+import { Reference, ReferenceList, Todo, TodoList, WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Button } from '@/components/ui/button';
@@ -101,6 +101,55 @@ export function Todos({ workItemId }: { workItemId: number }) {
       >
         <Input name="text" aria-label="New to-do" placeholder="Add a to-do" />
         <Button type="submit">Add</Button>
+      </form>
+      {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+    </section>
+  );
+}
+
+/** Hand-curated titled web addresses for a Work Item; usable on archived items too. */
+export function References({ workItemId }: { workItemId: number }) {
+  const qc = useQueryClient();
+  const key = ['work-items', String(workItemId), 'references'];
+  const { data = [], error } = useQuery({ queryKey: key, queryFn: () => apiGet(`/api/work-items/${workItemId}/references`, ReferenceList) });
+  const [title, setTitle] = useState('');
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const add = useMutation({
+    mutationFn: (v: { title: string; url: string }) => apiSend('POST', `/api/work-items/${workItemId}/references`, v, Reference),
+    onSuccess: () => { setErr(null); setTitle(''); setUrl(''); void refresh(); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  const del = useMutation({
+    mutationFn: (id: number) => apiSend('DELETE', `/api/references/${id}`, undefined),
+    onSuccess: () => { setErr(null); void refresh(); },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  return (
+    <section aria-label="References" className="space-y-2">
+      <h2 className="text-sm font-semibold text-muted-foreground">References</h2>
+      {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+      {data.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No References yet. Add a title and a URL below.</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+          {data.map((r) => (
+            <li key={r.id} className="flex items-center gap-2 px-3 py-1.5">
+              <a href={r.url} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-sm underline">{r.title}</a>
+              <Button variant="ghost" aria-label={`Remove Reference: ${r.title}`} onClick={() => del.mutate(r.id)}>✕</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => { e.preventDefault(); add.mutate({ title, url }); }}
+      >
+        <Input aria-label="Reference title" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input aria-label="Reference URL" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <Button type="submit" disabled={add.isPending}>Add</Button>
       </form>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
     </section>
