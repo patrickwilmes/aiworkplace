@@ -92,23 +92,23 @@ function AttachedMergeRequest({ link }: { link: Link }) {
   const label = `${link.repoName} ${mr.forge === 'github' ? 'PR #' : 'MR !'}${mr.number}`;
   return (
     <li className="space-y-2 px-3 py-2">
-    <div className="flex flex-wrap items-center gap-2">
-      <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline" aria-label={`Open ${link.repoName} ${mr.forge === 'github' ? 'PR #' : 'MR !'}${mr.number} on the Forge`}>
-        {link.repoName} {mr.forge === 'github' ? '#' : '!'}{mr.number}
-      </a>
-      <code className="text-xs">{link.branch}</code>
-      {info && <Badge variant={info.state === 'open' ? 'success' : 'outline'}>{info.state}</Badge>}
-      {info?.draft && <Badge variant="outline">Draft</Badge>}
-      {view.data && (
-        <button type="button" aria-expanded={open} aria-label={`Pipeline for ${label}`} onClick={() => setOpen((o) => !o)}>
-          {view.data.pipeline
-            ? <StatusBadge status={view.data.pipeline.status} />
-            : <Badge variant="outline">{view.data.pipelineError ? 'pipeline unavailable' : 'no pipeline'}</Badge>}
-        </button>
-      )}
-      {view.isError && <span className="text-xs text-muted-foreground" title={view.error.message}>state unavailable</span>}
-    </div>
-    {open && view.data && <PipelineDetail linkId={link.id} pipeline={view.data.pipeline} pipelineError={view.data.pipelineError} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <a href={mr.url} target="_blank" rel="noreferrer" className="font-mono text-sm underline" aria-label={`Open ${label} on the Forge`}>
+          {link.repoName} {mr.forge === 'github' ? '#' : '!'}{mr.number}
+        </a>
+        <code className="text-xs">{link.branch}</code>
+        {info && <Badge variant={info.state === 'open' ? 'success' : 'outline'}>{info.state}</Badge>}
+        {info?.draft && <Badge variant="outline">Draft</Badge>}
+        {view.data && (
+          <button type="button" aria-expanded={open} aria-label={`Pipeline for ${label}`} onClick={() => setOpen((o) => !o)}>
+            {view.data.pipeline
+              ? <StatusBadge status={view.data.pipeline.status} />
+              : <Badge variant="outline">{view.data.pipelineError ? 'pipeline unavailable' : 'no pipeline'}</Badge>}
+          </button>
+        )}
+        {view.isError && <span className="text-xs text-muted-foreground" title={view.error.message}>state unavailable</span>}
+      </div>
+      {open && view.data && <PipelineDetail linkId={link.id} pipeline={view.data.pipeline} pipelineError={view.data.pipelineError} />}
     </li>
   );
 }
