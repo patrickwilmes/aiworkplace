@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { CreateWorkItemBody, effectiveStatuses, SettingsResponse, WorkItem, WorkItemList, WorkItemProgressList, type WorkItemProgress, type WorkItemStatus } from '@shared/schemas';
 import { apiGet, apiSend, changeStatus } from '@/lib/api';
+import { confirmDialog } from '@/lib/confirm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -227,7 +228,10 @@ export function WorkItemDetailPage({ id }: { id: string }) {
           <Button type="submit" disabled={save.isPending}>Save</Button>
           <Button
             variant="destructive"
-            onClick={() => { if (window.confirm(`Delete Work Item ${data.key}? This cannot be undone.`)) remove.mutate(); }}
+            onClick={() => {
+              void confirmDialog({ title: `Delete Work Item ${data.key}?`, message: 'This cannot be undone.', confirmLabel: 'Delete', destructive: true })
+                .then((ok) => { if (ok) remove.mutate(); });
+            }}
           >
             Delete
           </Button>

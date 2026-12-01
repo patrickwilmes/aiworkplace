@@ -136,6 +136,25 @@ test('suggests In review, and only changes status when clicked', async ({ page }
   await expect(bar.getByText('Suggestion')).toHaveCount(0);
 });
 
+test('deletes a Work Item only after confirming', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('n');
+  const form = page.getByRole('form', { name: 'New Work Item' });
+  await form.getByLabel('Key', { exact: true }).fill('E2E-DEL');
+  await form.getByLabel('Title').fill('Delete me');
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('link', { name: /^E2E-DEL Delete me/ }).click();
+
+  const confirm = page.getByRole('dialog', { name: 'Delete Work Item E2E-DEL?' });
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Title')).toHaveValue('Delete me');
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('link', { name: /^E2E-DEL Delete me/ })).toHaveCount(0);
+});
+
 test('archives with a confirmation, removing the worktree and keeping the archive', async ({ page }) => {
   await page.goto('/');
   await openItem(page);
@@ -276,16 +295,16 @@ test('Feedback description previews Markdown and Esc confirms before discarding'
   await dialog.getByRole('button', { name: 'Write' }).click();
   await expect(dialog.getByLabel('Description')).toHaveValue('It takes **ages**.');
 
-  const messages: string[] = [];
-  let accept = false;
-  page.on('dialog', (d) => { messages.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+  const confirm = page.getByRole('dialog', { name: 'Discard your unsaved feedback?' });
   await page.keyboard.press('Escape'); // dirty: asks, and we decline
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toBeHidden();
   await expect(dialog).toBeVisible();
-  expect(messages).toHaveLength(1);
   await expect(dialog.getByLabel('Description')).toHaveValue('It takes **ages**.');
 
-  accept = true;
   await page.keyboard.press('Escape');
+  await confirm.getByRole('button', { name: 'Discard' }).click();
   await expect(dialog).toBeHidden();
 
   expect((await request.delete('/api/settings/feedback-token')).ok()).toBe(true);
@@ -353,11 +372,21 @@ test('shows checklist progress on the card, blocks a one-step move, and marks an
   // a jump over an incomplete checklist goes through only once acknowledged, and leaves a marker
   await page.getByRole('link', { name: /^E2E-3 Checklist test/ }).click();
   await page.getByLabel('Status', { exact: true }).selectOption('Ready');
-  page.once('dialog', (d) => {
-    expect(d.message()).toContain('Specifying');
-    void d.accept();
-  });
   await page.getByRole('button', { name: 'Save' }).click();
+  const skip = page.getByRole('dialog', { name: 'Skip incomplete checklists?' });
+  await expect(skip.getByText('Specifying')).toBeVisible();
+  await expect(skip.getByText('Write the spec')).toBeVisible();
+
+  // cancelling aborts the move
+  await skip.getByRole('button', { name: 'Cancel' }).click();
+  await expect(skip).toBeHidden();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('Ready');
+  await page.reload();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('Inbox');
+
+  await page.getByLabel('Status', { exact: true }).selectOption('Ready');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await skip.getByRole('button', { name: 'Skip on purpose' }).click();
   await expect(page.getByLabel('Status', { exact: true })).toHaveValue('Ready');
   await page.getByRole('link', { name: '← All Work Items' }).click();
   await expect(card.getByText('Skipped: Specifying (1 open)')).toBeVisible();

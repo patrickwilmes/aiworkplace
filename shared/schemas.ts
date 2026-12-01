@@ -194,7 +194,11 @@ export type UpdateWorkItemBody = z.infer<typeof UpdateWorkItemBody>;
 
 export const WorkItemList = z.array(WorkItem);
 
-export const ApiError = z.object({ error: z.string(), message: z.string().optional() });
+export const ApiError = z.object({
+  error: z.string(),
+  message: z.string().optional(),
+  incomplete: z.array(z.object({ status: z.string(), openItems: z.array(z.string()) })).optional(),
+});
 
 // ---------- Notes and to-dos (ticket 006) ----------
 
