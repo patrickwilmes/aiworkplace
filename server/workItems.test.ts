@@ -92,3 +92,32 @@ describe('work items', () => {
     expect(events).toContain('work-items');
   });
 });
+
+describe('Awaiting Deploy', () => {
+  const settingsWith = async (app: App, awaitingDeployEnabled: boolean) => {
+    const cur = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    return app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...cur, jiraTokenSet: undefined, feedbackTokenSet: undefined, awaitingDeployEnabled } });
+  };
+
+  it('is off by default and refuses items in it', async () => {
+    const app = await boot();
+    expect((await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json().awaitingDeployEnabled).toBe(false);
+    const res = await post(app, { key: 'A-1', title: 'a', status: 'Awaiting Deploy' });
+    expect(res.statusCode).toBe(400);
+    const c = (await post(app, { key: 'A-2', title: 'a' })).json();
+    const patch = await app.inject({ method: 'PATCH', url: `/api/work-items/${c.id}`, headers: HOST, payload: { status: 'Awaiting Deploy' } });
+    expect(patch.statusCode).toBe(400);
+  });
+
+  it('accepts items in it once on, and refuses turning off while occupied, naming them', async () => {
+    const app = await boot();
+    expect((await settingsWith(app, true)).statusCode).toBe(200);
+    const c = (await post(app, { key: 'A-3', title: 'a', status: 'Awaiting Deploy' })).json();
+    expect(c.status).toBe('Awaiting Deploy');
+    const off = await settingsWith(app, false);
+    expect(off.statusCode).toBe(409);
+    expect(off.json().message).toContain('A-3');
+    await app.inject({ method: 'PATCH', url: `/api/work-items/${c.id}`, headers: HOST, payload: { status: 'Done' } });
+    expect((await settingsWith(app, false)).statusCode).toBe(200);
+  });
+});

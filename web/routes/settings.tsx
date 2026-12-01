@@ -70,6 +70,7 @@ export function SettingsPage() {
       launchClaude: argv(String(f.get('launchClaude'))),
       stalenessDays: Number(f.get('stalenessDays')),
       pollIntervalMinutes: Number(f.get('pollIntervalMinutes')),
+      awaitingDeployEnabled: f.get('awaitingDeployEnabled') === 'on',
     });
     if (!parsed.success) return setMessage({ ok: false, text: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     save.mutate(parsed.data);
@@ -102,6 +103,10 @@ export function SettingsPage() {
           <Field label="Stale after (days)"><Input name="stalenessDays" type="number" min={1} defaultValue={data.stalenessDays} required /></Field>
           <Field label="Poll interval (minutes)"><Input name="pollIntervalMinutes" type="number" min={1} defaultValue={data.pollIntervalMinutes} required /></Field>
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input name="awaitingDeployEnabled" type="checkbox" defaultChecked={data.awaitingDeployEnabled} />
+          Use the Awaiting Deploy Status (after Testing)
+        </label>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={save.isPending}>Save settings</Button>
           {message && <p role={message.ok ? 'status' : 'alert'} className={message.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>{message.text}</p>}

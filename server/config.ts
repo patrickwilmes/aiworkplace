@@ -18,6 +18,7 @@ export function defaultSettings(): Settings {
     launchClaude: ['open', '-a', 'Terminal', '{path}'],
     stalenessDays: 3,
     pollIntervalMinutes: 5,
+    awaitingDeployEnabled: false,
   };
 }
 

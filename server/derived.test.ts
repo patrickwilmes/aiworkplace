@@ -148,3 +148,12 @@ describe('GET /api/work-items/:id/derived', () => {
     await t.app.close();
   });
 });
+
+describe('deriveStatus with Awaiting Deploy', () => {
+  it('suggests Awaiting Deploy from Testing when on, Done when off', () => {
+    expect(deriveStatus('Testing', ['merged'], true).suggestion?.to).toBe('Awaiting Deploy');
+    expect(deriveStatus('Testing', ['merged'], false).suggestion?.to).toBe('Done');
+    expect(deriveStatus('Awaiting Deploy', ['merged'], true).suggestion?.to).toBe('Done');
+    expect(deriveStatus('In review', ['merged'], true).suggestion?.to).toBe('Testing');
+  });
+});
