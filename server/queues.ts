@@ -1,9 +1,9 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import { getTicket } from './inbox.ts';
 import type { Db } from './db/index.ts';
-import { appMeta, queueItems, queues, workItems } from './db/schema.ts';
+import { appMeta, links, queueItems, queues, workItems } from './db/schema.ts';
 import { createWorkItem } from './workItems.ts';
-import { CreateWorkItemBody } from '../shared/schemas.ts';
+import { CreateWorkItemBody, WORK_ITEM_STATUSES, type WorkItemStatus } from '../shared/schemas.ts';
 
 const COUNTER_KEY = 'queue_key_counter';
 const SEPARATOR = ' | ';
@@ -20,6 +20,8 @@ export interface QueueItemView {
   title: string;
   status: string;
   position: number;
+  /** True for the one item the user may move to Specifying next. */
+  specifyNext: boolean;
 }
 
 export interface QueueView {
@@ -54,6 +56,27 @@ function parseLine(text: string): { key: string | null; title: string } {
   return { key: text.slice(0, i).trim(), title: text.slice(i + SEPARATOR.length).trim() };
 }
 
+const rank = (s: WorkItemStatus) => WORK_ITEM_STATUSES.indexOf(s);
+const reachedReady = (s: WorkItemStatus) => rank(s) >= rank('Ready');
+const hasStarted = (s: WorkItemStatus) => rank(s) >= rank('Specifying');
+
+/**
+ * Why a Queue item may not move to Specifying, or null when it may (or is not in a Queue).
+ * Needs a Worktree, and every earlier item must already be at Ready or later.
+ */
+export function specifyingBlock(d: Db, workItemId: number): string | null {
+  const mine = d.db.select().from(queueItems).where(eq(queueItems.workItemId, workItemId)).get();
+  if (!mine) return null;
+  if (!d.db.select({ id: links.id }).from(links).where(and(eq(links.workItemId, workItemId), isNotNull(links.worktreePath))).get()) {
+    return 'This Work Item needs a Worktree before it can move to Specifying, so the specification has somewhere to be stored.';
+  }
+  const earlier = d.db.select({ key: workItems.key, status: workItems.status }).from(queueItems)
+    .innerJoin(workItems, eq(workItems.id, queueItems.workItemId))
+    .where(and(eq(queueItems.queueId, mine.queueId), lt(queueItems.position, mine.position))).orderBy(queueItems.position).all();
+  const open = earlier.find((e) => !reachedReady(e.status as WorkItemStatus));
+  return open ? `${open.key} comes earlier in the Queue and has not reached Ready yet (it is ${open.status}).` : null;
+}
+
 export function queueView(d: Db, id: number): QueueView | null {
   const q = d.db.select().from(queues).where(eq(queues.id, id)).get();
   if (!q) return null;
@@ -61,7 +84,8 @@ export function queueView(d: Db, id: number): QueueView | null {
     id: workItems.id, key: workItems.key, title: workItems.title, status: workItems.status, position: queueItems.position,
   }).from(queueItems).innerJoin(workItems, eq(workItems.id, queueItems.workItemId))
     .where(eq(queueItems.queueId, id)).orderBy(queueItems.position).all();
-  return { ...q, items };
+  const next = items.find((i) => !reachedReady(i.status as WorkItemStatus))?.id;
+  return { ...q, items: items.map((i) => ({ ...i, specifyNext: i.id === next && !hasStarted(i.status as WorkItemStatus) })) };
 }
 
 export function listQueues(d: Db): QueueView[] {
