@@ -5,7 +5,7 @@ import {
   Link, Outlet, useLocation, RouterProvider, createRootRoute, createRoute, createRouter,
 } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { HealthResponse } from '@shared/schemas';
+import { HealthResponse, type CreateQueueResponse } from '@shared/schemas';
 import { apiGet } from './lib/api';
 import { FeedbackBubble } from './components/feedback';
 import { ThemeToggle } from './components/theme-toggle';
@@ -104,7 +104,7 @@ const queueDetailRoute = createRoute({
   path: '/queues/$id',
   component: function QueueDetail() {
     const { id } = queueDetailRoute.useParams();
-    const rejected = (useLocation().state as { rejected?: { line: number; text: string; message: string }[] }).rejected ?? [];
+    const rejected = (useLocation().state as { rejected?: CreateQueueResponse['rejected'] }).rejected ?? [];
     return <QueueDetailPage key={id} id={id} rejected={rejected} />;
   },
 });
