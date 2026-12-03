@@ -190,3 +190,12 @@ export const sprintSnapshots = sqliteTable('sprint_snapshots', {
   createdAt: integer('created_at').notNull(),
   content: text('content').notNull(),
 });
+
+/** The single latest Daily Agenda (row id is always 1): Markdown text, when it was made, the window it covers and the model used. */
+export const dailyAgenda = sqliteTable('daily_agenda', {
+  id: integer('id').primaryKey(),
+  text: text('text').notNull(),
+  generatedAt: integer('generated_at').notNull(),
+  windowStart: integer('window_start').notNull(),
+  model: text('model').notNull(),
+});
