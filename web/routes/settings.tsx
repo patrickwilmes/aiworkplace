@@ -101,6 +101,14 @@ function ChecklistEditor({ status, items }: { status: WorkItemStatus; items: Ite
   );
 }
 
+/** One Ticket Default per line: `Label | customfield_id | raw JSON value`. */
+function parseTicketDefaults(text: string) {
+  return lines(text).map((line) => {
+    const [label = '', fieldId = '', ...rest] = line.split('|');
+    return { label: label.trim(), fieldId: fieldId.trim(), value: rest.join('|').trim() };
+  });
+}
+
 export function SettingsPage() {
   const qc = useQueryClient();
   const { data, error, isPending } = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
@@ -123,6 +131,9 @@ export function SettingsPage() {
       jiraHost: String(f.get('jiraHost')).trim(),
       jiraEmail: String(f.get('jiraEmail')).trim(),
       jiraJql: String(f.get('jiraJql')).trim(),
+      jiraProject: String(f.get('jiraProject')).trim(),
+      jiraIssueType: String(f.get('jiraIssueType')).trim(),
+      jiraTicketDefaults: parseTicketDefaults(String(f.get('jiraTicketDefaults'))),
       launchTerminal: argv(String(f.get('launchTerminal'))),
       launchClaude: argv(String(f.get('launchClaude'))),
       stalenessDays: Number(f.get('stalenessDays')),
@@ -151,6 +162,16 @@ export function SettingsPage() {
             <Input name="jiraEmail" type="email" defaultValue={data.jiraEmail} />
           </Field>
           <Field label="Jira JQL"><Input name="jiraJql" defaultValue={data.jiraJql} required /></Field>
+          <Field label="Jira project" hint="Project key for Tickets the app creates, e.g. PRJ."><Input name="jiraProject" defaultValue={data.jiraProject} /></Field>
+          <Field label="Jira issue type" hint="e.g. Task or Story."><Input name="jiraIssueType" defaultValue={data.jiraIssueType} /></Field>
+          <Field label="Ticket Defaults" hint="Extra fields on every created Ticket, one per line: Label | field ID | JSON value. e.g. Sprint | customfield_10020 | 123">
+            <textarea
+              name="jiraTicketDefaults"
+              rows={3}
+              defaultValue={data.jiraTicketDefaults.map((d) => `${d.label} | ${d.fieldId} | ${d.value}`).join('\n')}
+              className="w-full rounded-[var(--radius)] border border-border bg-background px-3 py-1.5 font-mono text-sm"
+            />
+          </Field>
           <Field label="Terminal launch command" hint="Program and arguments separated by spaces; {path} is replaced with the worktree path. No shell is involved. e.g. wezterm start --cwd {path}">
             <Input name="launchTerminal" defaultValue={data.launchTerminal.join(' ')} required />
           </Field>

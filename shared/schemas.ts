@@ -24,6 +24,21 @@ const ArgvTemplate = z
   .min(1)
   .refine((a) => !a[0]!.includes('{path}'), 'The program (first word) cannot contain {path}');
 
+/** An extra Jira field sent with every created Ticket. `value` is raw JSON, sent exactly as typed. */
+export const TicketDefault = z.object({
+  label: z.string().trim().min(1, 'Each Ticket Default needs a label'),
+  fieldId: z.string().trim().min(1, 'Each Ticket Default needs a Jira field ID'),
+  value: z.string().refine((v) => {
+    try {
+      JSON.parse(v);
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Value must be valid JSON (e.g. "text", 42, {"id": "10001"})'),
+});
+export type TicketDefault = z.infer<typeof TicketDefault>;
+
 export const Settings = z.object({
   projectsRoot: z.string().min(1),
   gitlabHosts: z.array(z.string().min(1)),
@@ -31,6 +46,10 @@ export const Settings = z.object({
   /** Jira Cloud uses email + API token (Basic). Leave empty for a self-hosted bearer PAT. */
   jiraEmail: z.string(),
   jiraJql: z.string().min(1),
+  /** Ticket Defaults: app-wide, static fields for every Jira Ticket the app creates. */
+  jiraProject: z.string().default(''),
+  jiraIssueType: z.string().default(''),
+  jiraTicketDefaults: z.array(TicketDefault).default([]),
   launchTerminal: ArgvTemplate,
   launchClaude: ArgvTemplate,
   stalenessDays: z.number().int().min(1).max(365),
