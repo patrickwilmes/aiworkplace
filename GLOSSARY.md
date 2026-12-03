@@ -73,6 +73,10 @@ The holding area for things the user must triage: Tickets pulled from Jira and M
 An ordered list of Work Items the user is forced to work through in the order they were put in. Every step is the user's own action; the app starts nothing on its own. Work Items in a Queue use the regular Status. The order is enforced only for Specifying: a Work Item may enter Specifying only after every earlier Work Item has left it. A Queue is finished when all its Work Items are Done. A Work Item is in at most one Queue at a time.
 _Avoid_: Batch, backlog, board
 
+**Up next**:
+The Work Item in a Queue that may enter Specifying now, because every earlier Work Item has already left it. Only a marker for the user; the order rule itself is enforced, not the marker.
+_Avoid_: Current, active item
+
 **Deferred**:
 A Work Item the user pushed to the end of its Queue because it is stuck. It is not skipped; it comes around again in its new position.
 _Avoid_: Skipped (reserved for Skipped Status), postponed
