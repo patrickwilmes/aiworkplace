@@ -19,7 +19,7 @@ export function registerDailyAgendaRoutes(app: FastifyInstance, ctx: AppContext)
     const body = GenerateAgendaBody.safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: 'invalid_body', message: 'The model name is invalid.' });
     try {
-      return reply.code(202).send(startAgenda(ctx, body.data.model));
+      return reply.code(202).send(await startAgenda(ctx, body.data.model));
     } catch (e) {
       if (e instanceof AgendaError) return reply.code(e.status).send({ error: e.code, message: e.message });
       throw e;
