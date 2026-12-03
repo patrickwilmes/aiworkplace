@@ -130,4 +130,44 @@ describe('Delete Worktree', () => {
     expect(again.json().error).toBe('no_worktree');
     await u.app.close();
   });
+
+  it('stops Needs Attention flagging a deleted dirty or unpushed Worktree', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    fs.writeFileSync(path.join(f.wt, 'x.txt'), 'x');
+    await git(f.wt, 'commit', '-q', '--allow-empty', '-m', 'local');
+    const kinds = async () => (t.app.ctx.statusCache.invalidate(), (await t.call('GET', '/api/attention')).json().items.map((i: { kind: string }) => i.kind));
+    expect(await kinds()).toEqual(expect.arrayContaining(['unpushed_commits', 'dirty_worktree']));
+    expect((await del(t, await plan(t), true)).statusCode).toBe(204);
+    expect(await kinds()).toEqual([]);
+    await t.app.close();
+  });
+
+  it('deleting one of two Worktrees leaves the other untouched', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    const wt2 = path.join(f.base, 'wt2');
+    await git(f.repo, 'worktree', 'add', '-q', '--no-track', wt2, '-b', 'feat2', 'origin/main');
+    const added = (await t.call('POST', `/api/work-items/${t.wi.id}/links`, { repoPath: f.repo, worktreePath: wt2 })).json();
+    const other = added.find((l: { worktreePath: string }) => l.worktreePath === wt2);
+    expect((await del(t, await plan(t))).statusCode).toBe(204);
+    expect(fs.existsSync(wt2)).toBe(true);
+    const links = (await t.call('GET', `/api/work-items/${t.wi.id}/links?refresh=1`)).json();
+    expect(links.find((l: { id: number }) => l.id === other.id)).toMatchObject({ worktreePath: wt2, state: 'ok' });
+    expect(links.find((l: { id: number }) => l.id === t.link.id)).toMatchObject({ worktreePath: null, state: 'ok' });
+    await t.app.close();
+  });
+
+  it('lets Archive run afterwards with nothing to do for the worktree-less Link', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    await t.call('PATCH', `/api/work-items/${t.wi.id}`, { status: 'Done' });
+    expect((await del(t, await plan(t))).statusCode).toBe(204);
+    const ap = (await t.call('GET', `/api/work-items/${t.wi.id}/archive-plan`)).json();
+    expect(ap.links[0].kind).toBe('nothing_to_do');
+    const res = await t.call('POST', `/api/work-items/${t.wi.id}/archive`, { confirm: true, planHash: ap.planHash });
+    expect(res.statusCode).toBe(200);
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe('Archived');
+    await t.app.close();
+  });
 });
