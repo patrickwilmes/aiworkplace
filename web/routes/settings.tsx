@@ -121,15 +121,15 @@ function OllamaFields({ host: savedHost, model: savedModel }: { host: string; mo
       </Field>
       <Field label="Ollama model">
         <div>
-        <select name="ollamaModel" defaultValue={savedModel} className="h-9 w-full rounded-[var(--radius)] border border-border bg-background px-3 text-sm">
-          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-        {models.isError && (
-          <p role="alert" className="mt-1 text-xs text-destructive">
-            Could not list models: {models.error.message}{' '}
-            <Button variant="outline" type="button" onClick={() => void models.refetch()}>Retry</Button>
-          </p>
-        )}
+          <select name="ollamaModel" defaultValue={savedModel} className="h-9 w-full rounded-[var(--radius)] border border-border bg-background px-3 text-sm">
+            {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+          {models.isError && (
+            <p role="alert" className="mt-1 text-xs text-destructive">
+              Could not list models: {models.error.message}{' '}
+              <Button variant="outline" type="button" onClick={() => void models.refetch()}>Retry</Button>
+            </p>
+          )}
         </div>
       </Field>
     </>
