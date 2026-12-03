@@ -23,6 +23,7 @@ import { discoverMergeRequests, dismissMergeRequest, findJiraKey, forgetMergeReq
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { MrViewService } from './mrService.ts';
+import { createOllamaClient, type OllamaClient } from './ollama.ts';
 import { workItemDetail } from './workItemDetail.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { computeDerived } from './derived.ts';
@@ -61,6 +62,8 @@ export interface AppOptions {
   secrets?: SecretStore;
   glab?: ForgeAdapter;
   gh?: ForgeAdapter;
+  /** Test seam: the local Ollama client. */
+  ollama?: OllamaClient;
   logger?: boolean;
   /** Test seam: the HTTP client used to file Feedback on GitHub. */
   feedbackFetch?: FetchLike;
@@ -86,6 +89,7 @@ export interface AppContext {
   watcher: StatusWatcher;
   archiveRoot: string;
   mrViews: MrViewService;
+  ollama: OllamaClient;
   /** Last live Merge Request discovery; held in memory only (ADR 0003). */
   discovered: DiscoveryResult | null;
 }
@@ -101,6 +105,7 @@ export async function buildApp(opts: AppOptions) {
     secrets: opts.secrets ?? createKeychainStore(runner),
     glab: opts.glab ?? createGlabAdapter(runner),
     gh: opts.gh ?? createGhAdapter(runner),
+    ollama: opts.ollama ?? createOllamaClient(),
     scanner: new Scanner(runner, opts.scanTtlMs),
     jiraClient: opts.jiraClient ?? ((c) => createJiraClient(c)),
     jiraLastSync: null,

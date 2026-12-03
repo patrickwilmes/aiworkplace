@@ -1,11 +1,12 @@
 import { asc, eq } from 'drizzle-orm';
 import type { DetailMergeRequest, WorkItemDetail } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
+import { getDescription } from './descriptions.ts';
 import { links } from './db/schema.ts';
 import { listReferences } from './references.ts';
 import { parseMrRef } from './worktrees.ts';
 
-/** References and Merge Requests of a Work Item. State is read live; an unreachable Forge leaves it null. */
+/** Description, References and Merge Requests of a Work Item. State is read live; an unreachable Forge leaves it null. */
 export async function workItemDetail(ctx: AppContext, workItemId: number): Promise<WorkItemDetail> {
   const rows = ctx.db.db.select().from(links).where(eq(links.workItemId, workItemId)).orderBy(asc(links.id)).all();
   const mergeRequests = await Promise.all(
@@ -21,5 +22,5 @@ export async function workItemDetail(ctx: AppContext, workItemId: number): Promi
       }
     }),
   );
-  return { references: listReferences(ctx.db, workItemId), mergeRequests };
+  return { description: getDescription(ctx, workItemId), references: listReferences(ctx.db, workItemId), mergeRequests };
 }
