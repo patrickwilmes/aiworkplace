@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
+import type { AppContext } from './app.ts';
 import type { Db } from './db/index.ts';
-import { sprints, workItemChanges, workItems } from './db/schema.ts';
+import { links, sprints, workItemChanges, workItems } from './db/schema.ts';
 import type { DashboardView, SprintView, WorkItemStatus } from '../shared/schemas.ts';
 
 const dayLabel = (ms: number) =>
@@ -48,14 +49,31 @@ export function endSprint(d: Db, now = Date.now()): SprintResult {
   return { ok: true, sprint: toView(ended) };
 }
 
+/** Work Items with a commit on a linked branch inside the window. Read live from git (ADR 0001), never stored. */
+async function workItemsWithCommits(ctx: AppContext, startMs: number, endMs: number): Promise<Set<number>> {
+  const found = new Set<number>();
+  const rows = ctx.db.db.select().from(links).all();
+  await Promise.all(rows.map(async (l) => {
+    if (found.has(l.workItemId)) return;
+    const r = await ctx.runner.run(
+      'git',
+      ['log', '-n', '1', '--format=%H', `--after=@${Math.floor(startMs / 1000)}`, `--before=@${Math.ceil(endMs / 1000)}`, `refs/heads/${l.branch}`, '--'],
+      { cwd: l.repoPath, timeoutMs: 30_000 },
+    ).catch(() => null);
+    if (r && r.exitCode === 0 && r.stdout.trim()) found.add(l.workItemId);
+  }));
+  return found;
+}
+
 const GROUP_ORDER: WorkItemStatus[] = ['In progress', 'In review', 'Testing', 'Awaiting Deploy'];
 
-/** Live view of a Sprint: members are Work Items with a recorded change inside its window. */
-export function sprintDashboard({ db }: Db, sprint: SprintView, now = Date.now()): DashboardView {
+/** Live view of a Sprint: members are Work Items with a recorded change or a linked-branch commit inside its window. */
+export async function sprintDashboard(ctx: AppContext, sprint: SprintView, now = Date.now()): Promise<DashboardView> {
+  const { db } = ctx.db;
   const end = sprint.endedAt ?? now;
   const changes = db.select().from(workItemChanges)
     .where(and(gte(workItemChanges.at, sprint.startedAt), lte(workItemChanges.at, end))).all();
-  const memberIds = new Set(changes.map((c) => c.workItemId));
+  const memberIds = new Set([...changes.map((c) => c.workItemId), ...(await workItemsWithCommits(ctx, sprint.startedAt, end))]);
   const movedToDone = new Set(changes.filter((c) => c.toStatus === 'Done').map((c) => c.workItemId));
   const rows = db.select().from(workItems).orderBy(workItems.id).all().filter((w) => memberIds.has(w.id));
   const item = (w: (typeof rows)[number]) => ({ id: w.id, key: w.key, title: w.title, status: w.status as WorkItemStatus });

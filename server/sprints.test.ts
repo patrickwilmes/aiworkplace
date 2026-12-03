@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { HOST, testApp } from './testutil.ts';
+import { bootLinked, cleanupFixtures, fixture, runner } from './gitfixture.ts';
 
+afterAll(cleanupFixtures);
 let close: (() => Promise<unknown>) | undefined;
 afterEach(async () => close?.());
 const boot = async () => {
@@ -165,5 +167,43 @@ describe('live Dashboard', () => {
     await app.inject({ method: 'POST', url: `/api/work-items/${b.id}/references`, headers: HOST, payload: { title: 'Doc', url: 'https://example.com/doc' } });
     const d = await dash(app);
     expect(keys(d.groups[0].items).sort()).toEqual(['REF', 'TODO']);
+  });
+});
+
+describe('commits on linked branches', () => {
+  const commitAt = async (cwd: string, iso: string, msg: string) => {
+    const r = await runner.run('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', msg], {
+      cwd, env: { ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso },
+    });
+    if (r.exitCode !== 0) throw new Error(r.stderr);
+  };
+  const dash = async (t: Awaited<ReturnType<typeof bootLinked>>) => (await t.call('GET', '/api/sprints/current/dashboard')).json();
+  const members = (d: { groups: Array<{ items: Array<{ key: string }> }> }) => d.groups.flatMap((g) => g.items.map((i) => i.key));
+  const prep = async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    await t.call('PATCH', `/api/work-items/${t.wi.id}`, { status: 'In progress' });
+    const s = (await t.call('GET', '/api/settings')).json();
+    await t.call('PUT', '/api/settings', { ...s, jiraTokenSet: undefined, feedbackTokenSet: undefined, sprintReviewEnabled: true });
+    await new Promise((r) => setTimeout(r, 1100)); // git dates have one-second resolution
+    return { f, t };
+  };
+
+  it('makes a Work Item a member when a linked branch has a commit in the window', async () => {
+    const { f, t } = await prep();
+    await commitAt(f.wt, '2020-01-01T00:00:00Z', 'old work');
+    await t.call('POST', '/api/sprints', {});
+    expect(members(await dash(t))).toEqual([]);
+    await commitAt(f.wt, new Date().toISOString(), 'terminal work');
+    expect(members(await dash(t))).toEqual(['K-1']);
+    await t.app.close();
+  });
+
+  it('ignores commits made after the Sprint ended window', async () => {
+    const { f, t } = await prep();
+    await t.call('POST', '/api/sprints', {});
+    await commitAt(f.wt, '2099-01-01T00:00:00Z', 'future work');
+    expect(members(await dash(t))).toEqual([]);
+    await t.app.close();
   });
 });
