@@ -5,7 +5,8 @@ import type { AppContext } from '../app.ts';
 import { addToQueue, createQueue, deferQueueItem, listQueues, queueView, removeFromQueue } from '../queues.ts';
 
 export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext): void {
-  app.get('/api/queues', async () => listQueues(ctx.db));
+  app.get('/api/queues', async (req) =>
+    listQueues(ctx.db, (req.query as { state?: string }).state === 'finished' ? 'finished' : 'active'));
 
   app.get('/api/queues/:id', async (req, reply) => {
     const q = queueView(ctx.db, Number((req.params as { id: string }).id));
