@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, DashboardOption, DashboardResponse, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardOption, DashboardResponse, EndPlan, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
@@ -143,10 +143,22 @@ export function DashboardPage() {
     onSuccess: refresh,
     onError: (e) => setError(e.message),
   });
+  const [confirming, setConfirming] = useState(false);
+  const [skipped, setSkipped] = useState<number[]>([]);
+  const [allowUnpushed, setAllowUnpushed] = useState(false);
+  const endPlan = useQuery({
+    queryKey: ['sprints', 'end-plan'],
+    queryFn: () => apiGet('/api/sprints/current/end-plan', EndPlan),
+    enabled: confirming,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  const closeConfirm = () => { setConfirming(false); setSkipped([]); setAllowUnpushed(false); };
   const end = useMutation({
-    mutationFn: () => apiSend('POST', '/api/sprints/current/end', undefined, SprintView),
-    onSuccess: refresh,
-    onError: (e) => setError(e.message),
+    mutationFn: (planHash: string) =>
+      apiSend('POST', '/api/sprints/current/end', { confirm: true, planHash, exclude: skipped, allowUnpushed }, SprintView),
+    onSuccess: () => { closeConfirm(); void qc.invalidateQueries(); refresh(); },
+    onError: (e) => { setError(e.message); void endPlan.refetch(); },
   });
 
   if (current.isPending) return <p>Loading…</p>;
@@ -157,8 +169,52 @@ export function DashboardPage() {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <h1 className="flex-1 text-xl font-semibold">Dashboard</h1>
-        {active && <Button variant="outline" onClick={() => end.mutate()} disabled={end.isPending}>End Sprint</Button>}
+        {active && <Button variant="outline" onClick={() => setConfirming(true)} disabled={confirming}>End Sprint</Button>}
       </div>
+      {confirming && (
+        <section aria-label="End Sprint confirmation" className="space-y-3 rounded-[var(--radius)] border-2 border-destructive p-4">
+          <h2 className="text-lg font-semibold">End this Sprint?</h2>
+          <p className="text-sm">The Snapshot is taken first. Then every Done Work Item is archived, including ones outside the Sprint. Untick an item to keep it Done until the next End.</p>
+          {endPlan.isPending && <p>Preparing the plan…</p>}
+          {endPlan.isError && <p role="alert" className="text-destructive">{endPlan.error.message}</p>}
+          {endPlan.data && (() => {
+            const plan = endPlan.data;
+            const ticked = plan.items.filter((i) => !skipped.includes(i.workItemId));
+            const needsOverride = ticked.some((i) => i.unpushedOnly);
+            const stuck = ticked.some((i) => i.problems.length > 0 && !(i.unpushedOnly && allowUnpushed));
+            return (
+              <>
+                {plan.items.length === 0 && <p className="text-sm text-muted-foreground">No Work Items are Done, so nothing will be archived.</p>}
+                <ul className="space-y-2">
+                  {plan.items.map((i) => (
+                    <li key={i.workItemId} className="text-sm">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={!skipped.includes(i.workItemId)}
+                          onChange={(e) => setSkipped(e.target.checked ? skipped.filter((x) => x !== i.workItemId) : [...skipped, i.workItemId])}
+                        />
+                        <span className="font-mono">{i.key}</span> {i.title}
+                      </label>
+                      {i.problems.length > 0 && <ul className="ml-6 list-disc text-destructive">{i.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+                    </li>
+                  ))}
+                </ul>
+                {needsOverride && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={allowUnpushed} onChange={(e) => setAllowUnpushed(e.target.checked)} />
+                    Archive items with unpushed commits anyway
+                  </label>
+                )}
+                <div className="flex gap-2">
+                  <Button disabled={stuck || end.isPending} onClick={() => end.mutate(plan.planHash)}>{end.isPending ? 'Ending…' : 'End Sprint and archive'}</Button>
+                  <Button variant="outline" onClick={closeConfirm}>Cancel</Button>
+                </div>
+              </>
+            );
+          })()}
+        </section>
+      )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {shown.data && shown.data.options.length > 0 && (
         <select

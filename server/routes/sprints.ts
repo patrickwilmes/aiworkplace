@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { StartSprintBody } from '../../shared/schemas.ts';
+import { EndSprintBody, StartSprintBody } from '../../shared/schemas.ts';
 import { generateDescription } from '../descriptions.ts';
 import { getWorkItem } from '../workItems.ts';
 import type { AppContext } from '../app.ts';
-import { dashboard, endSprintWithSnapshot } from '../snapshots.ts';
+import { dashboard } from '../snapshots.ts';
+import { buildEndPlan, endSprintAndArchive } from '../sprintEnd.ts';
 import { activeSprint, addExplicitMember, explicitMemberIds, removeExplicitMember, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
 
 export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -65,8 +66,17 @@ export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): voi
     return reply.code(201).send(result.sprint);
   });
 
-  app.post('/api/sprints/current/end', async (_req, reply) => {
-    const result = await endSprintWithSnapshot(ctx);
+  app.get('/api/sprints/current/end-plan', async (_req, reply) => {
+    if (!activeSprint(ctx.db)) return reply.code(404).send({ error: 'no_active_sprint', message: 'No Sprint is active' });
+    return buildEndPlan(ctx);
+  });
+
+  app.post('/api/sprints/current/end', async (req, reply) => {
+    const parsed = EndSprintBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'confirmation_required', message: `Ending a Sprint needs explicit confirmation of the plan. ${z.prettifyError(parsed.error)}` });
+    }
+    const result = await endSprintAndArchive(ctx, parsed.data);
     if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
     ctx.hub.publish({ type: 'sprints' });
     return result.sprint;

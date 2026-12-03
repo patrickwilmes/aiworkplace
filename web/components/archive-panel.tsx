@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArchivePlan, ArchiveRecord, type WorkItem } from '@shared/schemas';
+import { ArchivePlan, ArchiveRecord, SettingsResponse, type WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -96,6 +96,9 @@ export function ArchiveSection({ item }: { item: WorkItem }) {
     queryFn: () => apiGet(`/api/work-items/${item.id}/archive`, ArchiveRecord),
     enabled: archived,
   });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
+  // While Sprint Review is on, ending a Sprint is the only way to archive.
+  if (!archived && settings.data?.sprintReviewEnabled) return null;
 
   if (archived) {
     return (

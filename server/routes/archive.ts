@@ -15,8 +15,13 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
     throw e;
   };
 
+  const review = (reply: FastifyReply) => ctx.config.load().sprintReviewEnabled
+    ? reply.code(409).send({ error: 'sprint_review_on', message: 'While Sprint Review is on, Work Items are archived by ending the Sprint.' })
+    : null;
+
   // What archiving would do, exactly. Read-only: nothing is touched.
   app.get('/api/work-items/:id/archive-plan', async (req, reply) => {
+    if (review(reply)) return reply;
     const item = getWorkItem(ctx.db, idOf(req));
     if (!item) return reply.code(404).send(notFound);
     if (item.status === 'Archived') return reply.code(409).send({ error: 'already_archived', message: 'This Work Item is already archived.' });
@@ -26,6 +31,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
 
   app.post('/api/work-items/:id/archive', async (req, reply) => {
+    if (review(reply)) return reply;
     const item = getWorkItem(ctx.db, idOf(req));
     if (!item) return reply.code(404).send(notFound);
     const move = item.status === 'Archived' ? null : decideTransition(ctx.db, item.id, item.status, 'Archived', ctx.config.load());

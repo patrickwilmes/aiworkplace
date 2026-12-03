@@ -21,7 +21,11 @@ const setReview = async (app: App, on: boolean) => {
 };
 const start = (app: App, payload: Record<string, unknown> = {}) =>
   app.inject({ method: 'POST', url: '/api/sprints', headers: HOST, payload });
-const end = (app: App) => app.inject({ method: 'POST', url: '/api/sprints/current/end', headers: HOST });
+const end = async (app: App) => {
+  const plan = await app.inject({ method: 'GET', url: '/api/sprints/current/end-plan', headers: HOST });
+  const payload = plan.statusCode === 200 ? { confirm: true, planHash: plan.json().planHash } : { confirm: true, planHash: 'none' };
+  return app.inject({ method: 'POST', url: '/api/sprints/current/end', headers: HOST, payload });
+};
 const current = async (app: App) => (await app.inject({ method: 'GET', url: '/api/sprints/current', headers: HOST })).json();
 
 describe('Sprint Review toggle', () => {
@@ -208,11 +212,11 @@ describe('Explicit Members', () => {
 
   it('rejects Archived and unknown Work Items', async () => {
     const app = await boot();
-    await setReview(app, true);
     const w = await mk(app, 'A', 'Done');
     const plan = (await app.inject({ method: 'GET', url: `/api/work-items/${w.id}/archive-plan`, headers: HOST })).json();
     const archived = await app.inject({ method: 'POST', url: `/api/work-items/${w.id}/archive`, headers: HOST, payload: { confirm: true, planHash: plan.planHash } });
     expect(archived.statusCode).toBe(200);
+    await setReview(app, true);
     await start(app);
     const res = await add(app, w.id);
     expect(res.statusCode).toBe(409);
