@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { AGENDA_WINDOW_MS } from '../shared/dailyAgenda.ts';
-import type { AgendaStatus, GenerateAgendaResult, StoredAgenda } from '../shared/schemas.ts';
+import type { AgendaStatus, FinishedAgenda, GenerateAgendaResult, StoredAgenda } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
 import { OllamaUnreachableError } from './ollama.ts';
 import type { MergeRequestActivity } from './forge.ts';
@@ -134,9 +135,12 @@ function prompt(ctx: AppContext, { item, commits, mr }: Changed, windowStart: nu
 }
 
 const runs = new WeakMap<AppContext, AgendaStatus>();
+const lastFinished = new WeakMap<AppContext, FinishedAgenda>();
 
-export const agendaStatus = (ctx: AppContext): AgendaStatus =>
-  runs.get(ctx) ?? { running: false, completed: 0, total: 0, error: null };
+export const agendaStatus = (ctx: AppContext): AgendaStatus => ({
+  ...(runs.get(ctx) ?? { running: false, completed: 0, total: 0, error: null }),
+  finished: lastFinished.get(ctx) ?? null,
+});
 
 const NOT_GENERATED = '_Not generated: ';
 
@@ -210,6 +214,11 @@ export async function startAgenda(ctx: AppContext, requestedModel?: string, now 
   runs.set(ctx, status);
   void runGeneration(ctx, changed, windowStart, model, status)
     .catch((e) => { status.error = e instanceof Error ? e.message : 'Generation failed.'; })
-    .finally(() => { status.running = false; });
+    .finally(() => {
+      status.running = false;
+      const finished: FinishedAgenda = { id: randomUUID(), ok: status.error === null, ...(status.error !== null && { error: status.error }) };
+      lastFinished.set(ctx, finished);
+      ctx.hub.publish({ type: 'daily-agenda-finished', data: finished });
+    });
   return { state: 'started', total: changed.length };
 }

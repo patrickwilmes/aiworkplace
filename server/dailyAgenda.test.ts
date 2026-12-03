@@ -210,6 +210,28 @@ describe('Generate a Daily Agenda', () => {
     expect(s.error).toContain('not available');
     expect(await read(app)).toEqual(good);
   });
+
+  it('publishes exactly one completion event with a stable id, ok or with an error', async () => {
+    const { app, ollama } = await bootWith();
+    const events: { type: string; data?: unknown }[] = [];
+    app.ctx.hub.subscribe((e) => events.push(e));
+    await item(app, 'A-1', 1);
+    await gen(app);
+    const finished = () => events.filter((e) => e.type === 'daily-agenda-finished');
+    expect(finished()).toHaveLength(1);
+    const first = finished()[0]!.data as { id: string; ok: boolean };
+    expect(first.ok).toBe(true);
+    expect((await status(app)).finished).toEqual(first);
+    ollama.mode = 'down';
+    await start(app);
+    await settle(app);
+    expect(finished()).toHaveLength(2);
+    const second = finished()[1]!.data as { id: string; ok: boolean; error: string };
+    expect(second.ok).toBe(false);
+    expect(second.error).toContain('not available');
+    expect(second.id).not.toBe(first.id);
+    expect((await status(app)).finished).toEqual(second);
+  });
 });
 
 describe('Commits in the window feed the Daily Agenda', () => {
