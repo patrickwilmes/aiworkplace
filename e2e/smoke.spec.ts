@@ -511,6 +511,39 @@ test('adds an existing Work Item to a Queue through the picker', async ({ page }
   await expect(page.getByRole('listitem').filter({ hasText: 'QA-2' })).toHaveCount(1);
 });
 
+test('moves a finished Queue to Finished and makes it read-only', async ({ page }) => {
+  await page.goto('/queues');
+  await page.getByRole('button', { name: 'New Queue' }).click();
+  const form = page.getByRole('form', { name: 'New Queue' });
+  await form.getByLabel('Name (optional)').fill('Wrap-up batch');
+  await form.getByLabel('Entries').fill('QF-1 | First to finish\nQF-2 | Second to finish');
+  await form.getByRole('button', { name: 'Create Queue' }).click();
+  await expect(page.getByRole('heading', { name: 'Wrap-up batch' })).toBeVisible();
+  const queueUrl = page.url();
+  const items = page.getByRole('listitem');
+  await expect(items.filter({ hasText: 'QF-1' }).getByRole('button', { name: 'Defer to end' })).toBeVisible();
+
+  const list = (await (await page.request.get('/api/work-items')).json()) as { id: number; key: string }[];
+  for (const key of ['QF-1', 'QF-2']) {
+    const id = list.find((i) => i.key === key)!.id;
+    expect((await page.request.patch(`/api/work-items/${id}`, { data: { status: 'Done' } })).ok()).toBe(true);
+  }
+
+  await expect(page.getByText('2 of 2 Done · finished')).toBeVisible();
+  await expect(items.filter({ hasText: 'QF-1' })).toContainText('Done');
+  await expect(items.filter({ hasText: 'QF-2' })).toContainText('Done');
+  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Defer to end' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove from Queue' })).toHaveCount(0);
+
+  await nav(page, 'Queues');
+  await expect(page.getByRole('link', { name: 'Wrap-up batch' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Finished' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Wrap-up batch' })).toContainText('2 of 2 Done');
+  await page.goto(queueUrl);
+  await expect(page.getByRole('heading', { name: 'Wrap-up batch' })).toBeVisible();
+});
+
 test('opens an empty Queue when every line is rejected', async ({ page }) => {
   await page.goto('/queues');
   await page.getByRole('button', { name: 'New Queue' }).click();
