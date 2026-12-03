@@ -1,10 +1,10 @@
 import { and, asc, eq, max } from 'drizzle-orm';
 import type { Todo } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
-import { todos, workItems } from './db/schema.ts';
+import { todos } from './db/schema.ts';
+import { touchWorkItem } from './workItems.ts';
 
-const bump = ({ db }: Db, workItemId: number, now: number) =>
-  db.update(workItems).set({ updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, workItemId)).run();
+const bump = touchWorkItem;
 
 export function listTodos({ db }: Db, workItemId: number): Todo[] {
   return db.select().from(todos).where(eq(todos.workItemId, workItemId)).orderBy(asc(todos.order), asc(todos.id)).all();

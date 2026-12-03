@@ -6,6 +6,7 @@ import { ForgeCliError } from './forge.ts';
 import { inferForge, remoteHost } from './gitParse.ts';
 import { managedMap } from './repos.ts';
 import type { ResolvedLink } from './routes/changes.ts';
+import { touchWorkItem } from './workItems.ts';
 import { WorktreeError } from './worktrees.ts';
 
 const GIT_NO_PROMPT = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
@@ -134,5 +135,5 @@ export async function createMergeRequest(
   }
   const now = Date.now();
   ctx.db.db.update(links).set({ mrRef: JSON.stringify({ forge, number: created.number, url: created.url }) }).where(eq(links.id, l.id)).run();
-  ctx.db.sqlite.prepare('update work_items set updated_at = ?, last_activity_at = ? where id = ?').run(now, now, l.workItemId);
+  touchWorkItem(ctx.db, l.workItemId, now);
 }
