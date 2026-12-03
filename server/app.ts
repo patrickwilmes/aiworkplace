@@ -28,6 +28,7 @@ import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
 import { blockedBody, decideTransition, needsAcknowledgementBody } from './transitions.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
+import { specifyingBlock } from './queues.ts';
 import { registerQueueRoutes } from './routes/queues.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
@@ -457,6 +458,10 @@ export async function buildApp(opts: AppOptions) {
     const before = getWorkItem(ctx.db, idOf(req));
     if (!before) return reply.code(404).send(notFound);
     let skipped: WorkItemStatus[] = [];
+    if (parsed.data.status === 'Specifying' && before.status !== 'Specifying') {
+      const reason = specifyingBlock(ctx.db, before.id);
+      if (reason) return reply.code(409).send({ error: 'queue_order', message: reason });
+    }
     if (parsed.data.status !== undefined) {
       const move = decideTransition(ctx.db, before.id, before.status, parsed.data.status, ctx.config.load(), parsed.data.acknowledgedSkips ?? []);
       if (move.outcome === 'blocked') return reply.code(409).send(blockedBody(move));

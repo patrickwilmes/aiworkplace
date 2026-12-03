@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { JiraClient } from './jira.ts';
+import type { Db } from './db/index.ts';
+import { links } from './db/schema.ts';
 import { HOST, testApp } from './testutil.ts';
 
 let close: (() => Promise<unknown>) | undefined;
@@ -65,9 +67,9 @@ describe('create a Queue from pasted entries', () => {
   it('shows items in order with their current Status in the Queue view', async () => {
     const app = await boot();
     const { queue } = (await create(app, { entries: 'a\nb' })).json();
-    await app.inject({ method: 'PATCH', url: `/api/work-items/${queue.items[0].id}`, headers: HOST, payload: { status: 'Specifying' } });
+    await app.inject({ method: 'PATCH', url: `/api/work-items/${queue.items[0].id}`, headers: HOST, payload: { status: 'Ready' } });
     const view = (await app.inject({ method: 'GET', url: `/api/queues/${queue.id}`, headers: HOST })).json();
-    expect(view.items.map((i: { status: string }) => i.status)).toEqual(['Specifying', 'Inbox']);
+    expect(view.items.map((i: { status: string }) => i.status)).toEqual(['Ready', 'Inbox']);
     expect((await app.inject({ method: 'GET', url: '/api/queues/999', headers: HOST })).statusCode).toBe(404);
   });
 });
@@ -124,5 +126,70 @@ describe('add existing Work Items and Inbox Tickets to a Queue', () => {
     expect((await add(app, 999, { workItemId: 1 })).statusCode).toBe(404);
     expect((await add(app, queue.id, { workItemId: 999 })).statusCode).toBe(404);
     expect((await add(app, queue.id, {})).statusCode).toBe(400);
+  });
+});
+
+describe('Specifying order rule and Worktree gate', () => {
+  const setup = async (entries: string) => {
+    const t = await testApp();
+    close = () => t.app.close();
+    const { queue } = (await create(t.app, { entries })).json();
+    return { app: t.app, queue, db: t.app.ctx.db };
+  };
+  const giveWorktree = (db: Db, id: number) =>
+    db.db.insert(links).values({ workItemId: id, repoPath: '/r', branch: `b${id}`, worktreePath: `/wt/${id}`, createdAt: 1 }).run();
+  const move = (app: App, id: number, status: string) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status } });
+  const view = async (app: App, id: number) =>
+    (await app.inject({ method: 'GET', url: `/api/queues/${id}`, headers: HOST })).json();
+
+  it('refuses Specifying without a Worktree, naming the reason', async () => {
+    const { app, queue } = await setup('a');
+    const res = await move(app, queue.items[0].id, 'Specifying');
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toMatch(/Worktree/);
+  });
+
+  it('refuses item N while an earlier item has not reached Ready, then allows it', async () => {
+    const { app, queue, db } = await setup('a\nb');
+    const [a, b] = queue.items;
+    giveWorktree(db, a.id);
+    giveWorktree(db, b.id);
+    const blocked = await move(app, b.id, 'Specifying');
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().message).toMatch(/Q-1/);
+    expect((await move(app, a.id, 'Specifying')).statusCode).toBe(200);
+    expect((await move(app, b.id, 'Specifying')).statusCode).toBe(409);
+    expect((await move(app, a.id, 'Ready')).statusCode).toBe(200);
+    expect((await move(app, b.id, 'Specifying')).statusCode).toBe(200);
+  });
+
+  it('does not re-block later items when an earlier one goes back to Specifying', async () => {
+    const { app, queue, db } = await setup('a\nb');
+    const [a, b] = queue.items;
+    giveWorktree(db, a.id);
+    giveWorktree(db, b.id);
+    await move(app, a.id, 'Specifying');
+    await move(app, a.id, 'Ready');
+    await move(app, b.id, 'Specifying');
+    expect((await move(app, a.id, 'Specifying')).statusCode).toBe(200);
+    expect((await move(app, b.id, 'Ready')).statusCode).toBe(200);
+  });
+
+  it('leaves standalone Work Items alone', async () => {
+    const { app } = await setup('a');
+    const w = (await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key: 'S-1', title: 's' } })).json();
+    expect((await move(app, w.id, 'Specifying')).statusCode).toBe(200);
+  });
+
+  it('highlights the item to specify next in the Queue view', async () => {
+    const { app, queue, db } = await setup('a\nb');
+    const [a] = queue.items;
+    expect((await view(app, queue.id)).items.map((i: { specifyNext: boolean }) => i.specifyNext)).toEqual([true, false]);
+    giveWorktree(db, a.id);
+    await move(app, a.id, 'Specifying');
+    expect((await view(app, queue.id)).items.map((i: { specifyNext: boolean }) => i.specifyNext)).toEqual([false, false]);
+    await move(app, a.id, 'Ready');
+    expect((await view(app, queue.id)).items.map((i: { specifyNext: boolean }) => i.specifyNext)).toEqual([false, true]);
   });
 });
