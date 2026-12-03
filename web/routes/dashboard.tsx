@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, DashboardResponse, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardOption, DashboardResponse, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
@@ -25,6 +25,8 @@ function Description({ id, current }: { id: number; current: WorkItemDetail['des
     </div>
   );
 }
+
+const optionValue = (o: DashboardOption) => (o.kind === 'current' ? 'current' : String(o.id));
 
 function FrozenDetail({ frozen }: { frozen: NonNullable<DashboardItem['frozen']> }) {
   const { description, mergeRequests } = frozen;
@@ -162,11 +164,11 @@ export function DashboardPage() {
         <select
           aria-label="Sprint to show"
           className="rounded-[var(--radius)] border border-border bg-background px-2 py-1 text-sm"
-          value={shown.data.selected ? (shown.data.selected.kind === 'current' ? 'current' : String(shown.data.selected.id)) : ''}
+          value={shown.data.selected ? optionValue(shown.data.selected) : ''}
           onChange={(e) => setSelection(e.target.value)}
         >
           {shown.data.options.map((o) => (
-            <option key={`${o.kind}-${o.id}`} value={o.kind === 'current' ? 'current' : String(o.id)}>
+            <option key={`${o.kind}-${o.id}`} value={optionValue(o)}>
               {o.kind === 'current' ? `Current Sprint: ${o.name}` : o.name}
             </option>
           ))}
