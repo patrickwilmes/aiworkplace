@@ -23,13 +23,14 @@ export async function buildDeleteWorktreePlan(ctx: AppContext, linkId: number): 
   const blockers = p.problems
     .filter((x) => !x.includes('untracked files is too many'))
     .map((x) => x.replace('if you really want it archived', 'if you really want it deleted'));
+  const changes = `${p.dirtyCount} uncommitted change${p.dirtyCount === 1 ? '' : 's'}`;
   return {
     ...p, blockers, needsDirtyOverride: p.dirtyCount > 0,
     steps: [`Remove the worktree ${p.worktreePath} (git worktree remove --force)`],
     notes: [
       `The local branch "${p.branch}" and the remote branch are kept.`,
       ...(p.unpushedCount ? [`${p.unpushedCount} unpushed commit${p.unpushedCount === 1 ? ' is' : 's are'} safe on the kept local branch.`] : []),
-      ...(p.dirtyCount ? [`${p.dirtyCount} uncommitted change${p.dirtyCount === 1 ? '' : 's'} (tracked, staged and untracked) will be lost.`] : []),
+      ...(p.dirtyCount ? [`${changes} (tracked, staged and untracked) will be lost.`] : []),
       ...(p.ignoredEntries.length ? ['Files that git ignores (for example node_modules or .env) are deleted together with the worktree.'] : []),
       'No snapshot is saved.',
     ],
