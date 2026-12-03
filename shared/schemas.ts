@@ -846,3 +846,30 @@ export const AddQueueItemBody = z.union([
   z.object({ ticketKey: z.string().trim().min(1) }),
 ]);
 export type AddQueueItemBody = z.infer<typeof AddQueueItemBody>;
+
+export const QueueItemView = z.object({
+  id: z.number().int(),
+  key: z.string(),
+  title: z.string(),
+  status: z.string(),
+  position: z.number().int(),
+  deferred: z.boolean(),
+  specifyNext: z.boolean(),
+});
+export type QueueItemView = z.infer<typeof QueueItemView>;
+
+export const QueueView = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  createdAt: z.number(),
+  finishedAt: z.number().nullable(),
+  items: z.array(QueueItemView),
+});
+export type QueueView = z.infer<typeof QueueView>;
+export const QueueList = z.array(QueueView);
+
+export const CreateQueueResponse = z.object({
+  queue: QueueView,
+  rejected: z.array(z.object({ line: z.number().int(), text: z.string(), message: z.string() })),
+});
+export type CreateQueueResponse = z.infer<typeof CreateQueueResponse>;
