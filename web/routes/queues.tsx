@@ -104,7 +104,21 @@ export function QueuesPage() {
 
 export function QueueDetailPage({ id, rejected }: { id: string; rejected: Rejected }) {
   const [banner, setBanner] = useState<Rejected>(rejected);
+  const qc = useQueryClient();
   const queue = useQuery({ queryKey: ['queues', 'detail', id], queryFn: () => apiGet(`/api/queues/${id}`, QueueView) });
+  const [actionError, setActionError] = useState<string | null>(null);
+  const act = useMutation({
+    mutationFn: (a: { kind: 'defer' | 'remove'; itemId: number }) =>
+      a.kind === 'defer'
+        ? apiSend('POST', `/api/queues/${id}/items/${a.itemId}/defer`, undefined, QueueView)
+        : apiSend('DELETE', `/api/queues/${id}/items/${a.itemId}`, undefined, QueueView),
+    onSuccess: () => {
+      setActionError(null);
+      void qc.invalidateQueries({ queryKey: ['queues'] });
+      void qc.invalidateQueries({ queryKey: ['work-items'] });
+    },
+    onError: (e) => setActionError(e.message),
+  });
 
   if (queue.isError) return <p role="alert" className="text-destructive">{queue.error.message}</p>;
   if (!queue.data) return <p role="status" className="text-muted-foreground">Loading…</p>;
@@ -132,6 +146,7 @@ export function QueueDetailPage({ id, rejected }: { id: string; rejected: Reject
           </ul>
         </div>
       )}
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       {q.items.length === 0 && <p className="text-muted-foreground">This Queue is empty.</p>}
       <ol className="divide-y divide-border rounded-[var(--radius)] border border-border empty:hidden">
         {q.items.map((i) => (
@@ -141,7 +156,14 @@ export function QueueDetailPage({ id, rejected }: { id: string; rejected: Reject
               <span className="font-mono text-sm">{i.key}</span>
               <span className="min-w-0 flex-1 truncate">{i.title}</span>
             </Link>
+            {i.deferred && <Badge variant="outline">Deferred</Badge>}
             <Badge variant="outline">{i.status}</Badge>
+            {!q.finishedAt && (
+              <span className="flex gap-1">
+                <Button variant="ghost" disabled={act.isPending} onClick={() => act.mutate({ kind: 'defer', itemId: i.id })}>Defer to end</Button>
+                <Button variant="ghost" disabled={act.isPending} onClick={() => act.mutate({ kind: 'remove', itemId: i.id })}>Remove from Queue</Button>
+              </span>
+            )}
           </li>
         ))}
       </ol>
