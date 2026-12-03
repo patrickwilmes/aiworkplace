@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import { getTicket } from './inbox.ts';
 import type { Db } from './db/index.ts';
 import { appMeta, queueItems, queues, workItems } from './db/schema.ts';
 import { createWorkItem } from './workItems.ts';
@@ -91,4 +92,37 @@ export function createQueue(d: Db, name: string | undefined, entries: string, no
     return row;
   })();
   return { queue: queueView(d, queue.id)!, rejected };
+}
+
+export type AddResult =
+  | { ok: true; queue: QueueView }
+  | { ok: false; code: 404 | 409; error: string; message: string };
+
+/** Append an existing Work Item, or an Inbox Ticket turned into a Work Item, to the end of a Queue. */
+export function addToQueue(d: Db, queueId: number, source: { workItemId: number } | { ticketKey: string }, now = Date.now()): AddResult {
+  if (!d.db.select({ id: queues.id }).from(queues).where(eq(queues.id, queueId)).get()) {
+    return { ok: false, code: 404, error: 'not_found', message: 'Queue not found' };
+  }
+  return d.sqlite.transaction((): AddResult => {
+    let workItemId: number;
+    if ('workItemId' in source) {
+      const item = d.db.select({ id: workItems.id }).from(workItems).where(eq(workItems.id, source.workItemId)).get();
+      if (!item) return { ok: false, code: 404, error: 'not_found', message: 'Work Item not found' };
+      if (d.db.select().from(queueItems).where(eq(queueItems.workItemId, item.id)).get()) {
+        return { ok: false, code: 409, error: 'already_queued', message: 'This Work Item is already in a Queue' };
+      }
+      workItemId = item.id;
+    } else {
+      const t = getTicket(d, source.ticketKey);
+      if (!t) return { ok: false, code: 404, error: 'not_found', message: 'Ticket not found in the Inbox cache' };
+      if (keyTaken(d, t.key)) {
+        return { ok: false, code: 409, error: 'duplicate_key', message: `A Work Item with key "${t.key}" already exists. Add that Work Item instead.` };
+      }
+      workItemId = createWorkItem(d, { key: t.key, title: t.summary.slice(0, 300), status: 'Inbox', jiraKey: t.key, acknowledgedSkips: [] }, now).id;
+    }
+    const last = d.db.select({ m: sql<number>`coalesce(max(${queueItems.position}), -1)` }).from(queueItems)
+      .where(eq(queueItems.queueId, queueId)).get()!.m;
+    d.db.insert(queueItems).values({ workItemId, queueId, position: last + 1 }).run();
+    return { ok: true, queue: queueView(d, queueId)! };
+  })();
 }

@@ -835,3 +835,9 @@ export const CreateQueueBody = z.object({
   entries: z.string().max(100_000),
 });
 export type CreateQueueBody = z.infer<typeof CreateQueueBody>;
+
+export const AddQueueItemBody = z.union([
+  z.object({ workItemId: z.number().int().positive() }),
+  z.object({ ticketKey: z.string().trim().min(1) }),
+]);
+export type AddQueueItemBody = z.infer<typeof AddQueueItemBody>;
