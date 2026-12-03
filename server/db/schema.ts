@@ -159,7 +159,7 @@ export const sprints = sqliteTable('sprints', {
   endedAt: integer('ended_at'),
 });
 
-/** A timestamped change to a Work Item, written only while a Sprint is active. */
+/** A timestamped change to a Work Item, recorded always; entries older than about 30 days are pruned. */
 export const workItemChanges = sqliteTable('work_item_changes', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),

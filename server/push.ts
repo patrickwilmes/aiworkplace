@@ -135,5 +135,5 @@ export async function createMergeRequest(
   }
   const now = Date.now();
   ctx.db.db.update(links).set({ mrRef: JSON.stringify({ forge, number: created.number, url: created.url }) }).where(eq(links.id, l.id)).run();
-  touchWorkItem(ctx.db, l.workItemId, now);
+  touchWorkItem(ctx.db, l.workItemId, now, 'mr_linked');
 }

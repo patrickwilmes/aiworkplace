@@ -19,12 +19,12 @@ export function addReference(d: Db, workItemId: number, input: { title: string; 
     .onConflictDoNothing()
     .returning()
     .get();
-  if (row) recordChange(d, workItemId, 'reference', now);
+  if (row) recordChange(d, workItemId, 'reference_added', now);
   return row ?? null;
 }
 
 export function deleteReference(d: Db, id: number, now = Date.now()): boolean {
   const row = d.db.delete(references).where(eq(references.id, id)).returning().get();
-  if (row) recordChange(d, row.workItemId, 'reference', now);
+  if (row) recordChange(d, row.workItemId, 'reference_removed', now);
   return !!row;
 }
