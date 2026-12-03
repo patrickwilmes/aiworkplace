@@ -3,9 +3,13 @@ export interface ModelOption {
   label: string;
 }
 
-/** Dropdown options for the Ollama model: installed models, then the saved model labelled "(not installed)" when missing. */
+/** Value of the dropdown entry that reveals the install-by-name field. */
+export const INSTALL_OTHER = '__install_other__';
+
+/** Dropdown options for the Ollama model: installed models, then the saved model labelled "(not installed)" when missing, then "Install another model…". */
 export function modelOptions(installed: readonly string[], saved: string): ModelOption[] {
   const options = [...new Set(installed)].map((m) => ({ value: m, label: m }));
   if (saved && !installed.includes(saved)) options.push({ value: saved, label: `${saved} (not installed)` });
+  options.push({ value: INSTALL_OTHER, label: 'Install another model…' });
   return options;
 }

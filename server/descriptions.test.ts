@@ -25,6 +25,7 @@ function fakeOllama(mode: 'ok' | 'timeout' | 'unavailable' = 'ok') {
       return `Canned description ${f.requests.length}`;
     },
     async listModels() { return []; },
+    async pull() {},
   };
   return f;
 }

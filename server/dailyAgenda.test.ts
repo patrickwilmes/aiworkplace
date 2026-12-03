@@ -60,6 +60,7 @@ describe('Generate a Daily Agenda', () => {
         return '- I did something';
       },
       async listModels() { return []; },
+    async pull() {},
     };
     return f;
   };
@@ -215,7 +216,7 @@ describe('Commits in the window feed the Daily Agenda', () => {
   type Ollama = OllamaClient & { requests: OllamaRequest[] };
   const boot = async () => {
     const f = await fixture();
-    const ollama: Ollama = { requests: [], async generate(req) { ollama.requests.push(req); return '- I built it'; }, async listModels() { return []; } };
+    const ollama: Ollama = { requests: [], async generate(req) { ollama.requests.push(req); return '- I built it'; }, async listModels() { return []; }, async pull() {} };
     const t = await bootLinked(f, { ollama });
     close = () => t.app.close();
     const s = (await t.call('GET', '/api/settings')).json();
@@ -319,7 +320,7 @@ describe('Commits in the window feed the Daily Agenda', () => {
 describe('Merge Request activity feeds the Daily Agenda', () => {
   const HOUR = 3_600_000;
   const boot = async () => {
-    const ollama: OllamaClient & { requests: OllamaRequest[] } = { requests: [], async generate(req) { ollama.requests.push(req); return '- I shipped'; }, async listModels() { return []; } };
+    const ollama: OllamaClient & { requests: OllamaRequest[] } = { requests: [], async generate(req) { ollama.requests.push(req); return '- I shipped'; }, async listModels() { return []; }, async pull() {} };
     const glab = fakeForge('glab', 'glab 1.0');
     const t = await testApp({ ollama, glab });
     close = () => t.app.close();

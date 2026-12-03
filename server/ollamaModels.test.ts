@@ -9,6 +9,7 @@ function fake() {
   const f: OllamaClient & { hosts: string[]; down: boolean } = {
     hosts: [], down: false,
     async generate() { return 'x'; },
+    async pull() {},
     async listModels(host) {
       f.hosts.push(host);
       if (f.down) throw new OllamaUnreachableError('connect ECONNREFUSED 127.0.0.1:11434');
@@ -48,5 +49,55 @@ describe('GET /api/ollama/models', () => {
     const s = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
     const res = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...s, jiraTokenSet: undefined, feedbackTokenSet: undefined, ollamaModel: 'not-there' } });
     expect(res.json().ollamaModel).toBe('not-there');
+  });
+});
+
+describe('Ollama pull', () => {
+  const bootPull = async (mode: 'ok' | 'error' | 'slow') => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const hosts: string[] = [];
+    const ollama: OllamaClient = {
+      async generate() { return 'x'; },
+      async listModels() { return []; },
+      async pull(host, _model, onProgress) {
+        hosts.push(host);
+        onProgress({ completed: 25, total: 100 });
+        if (mode === 'slow') await gate;
+        if (mode === 'error') throw new Error('pull model manifest: file does not exist');
+      },
+    };
+    const t = await testApp({ ollama });
+    close = () => t.app.close();
+    const post = (payload: Record<string, unknown>) => t.app.inject({ method: 'POST', url: '/api/ollama/pull', headers: HOST, payload });
+    const status = async () => (await t.app.inject({ method: 'GET', url: '/api/ollama/pull', headers: HOST })).json();
+    return { post, status, release, hosts };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+
+  it('starts at once, shows progress, then the finished result', async () => {
+    const { post, status, release, hosts } = await bootPull('slow');
+    const res = await post({ host: 'gpu:1', model: 'qwen2.5-coder:7b' });
+    expect(res.statusCode).toBe(202);
+    expect(await status()).toMatchObject({ pull: { model: 'qwen2.5-coder:7b', host: 'gpu:1', completed: 25, total: 100 }, finished: null });
+    release();
+    await settle();
+    const done = await status();
+    expect(done.pull).toBeNull();
+    expect(done.finished).toMatchObject({ model: 'qwen2.5-coder:7b', ok: true });
+    expect(done.finished.id).toBeTruthy();
+    expect(hosts).toEqual(['gpu:1']);
+  });
+  it('rejects a second pull while one runs and an empty name', async () => {
+    const { post } = await bootPull('slow');
+    expect((await post({ model: '  ' })).statusCode).toBe(400);
+    await post({ model: 'a' });
+    expect((await post({ model: 'b' })).statusCode).toBe(409);
+  });
+  it('records a failed pull with Ollama’s message', async () => {
+    const { post, status } = await bootPull('error');
+    await post({ model: 'typo' });
+    await settle();
+    expect((await status()).finished).toMatchObject({ model: 'typo', ok: false, error: 'pull model manifest: file does not exist' });
   });
 });

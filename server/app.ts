@@ -24,6 +24,7 @@ import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { MrViewService } from './mrService.ts';
 import { createOllamaClient, type OllamaClient } from './ollama.ts';
+import { PullTracker } from './ollamaPull.ts';
 import { workItemDetail } from './workItemDetail.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { computeDerived } from './derived.ts';
@@ -91,6 +92,7 @@ export interface AppContext {
   archiveRoot: string;
   mrViews: MrViewService;
   ollama: OllamaClient;
+  pulls: PullTracker;
   /** Last live Merge Request discovery; held in memory only (ADR 0003). */
   discovered: DiscoveryResult | null;
 }
@@ -114,6 +116,7 @@ export async function buildApp(opts: AppOptions) {
     feedbackFetch: opts.feedbackFetch,
     appRoot: opts.appRoot ?? path.resolve(import.meta.dirname, '..'),
   } as AppContext;
+  ctx.pulls = new PullTracker(ctx.ollama);
   ctx.archiveRoot = opts.archiveRoot ?? path.join(os.homedir(), '.aiworkplace', 'archive');
   ctx.statusCache = new StatusCache(runner);
   ctx.baseRefs = new BaseRefResolver(runner);
@@ -171,6 +174,15 @@ export async function buildApp(opts: AppOptions) {
     } catch (e) {
       return reply.code(502).send({ error: 'ollama_unavailable', message: e instanceof Error ? e.message : 'Ollama is unreachable' });
     }
+  });
+  app.get('/api/ollama/pull', async () => ctx.pulls.status());
+  app.post('/api/ollama/pull', async (req, reply) => {
+    const body = (req.body ?? {}) as { host?: unknown; model?: unknown };
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!model) return reply.code(400).send({ error: 'invalid_model', message: 'Enter a model name to install.' });
+    const host = (typeof body.host === 'string' && body.host.trim()) || ctx.config.load().ollamaHost;
+    if (!ctx.pulls.start(host, model)) return reply.code(409).send({ error: 'pull_running', message: 'A model is already being installed.' });
+    return reply.code(202).send(ctx.pulls.status());
   });
   app.put('/api/settings', async (req, reply) => {
     const parsed = Settings.safeParse(req.body);

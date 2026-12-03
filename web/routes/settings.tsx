@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { CHECKLIST_ITEM_MAX, effectiveStatuses, Settings, SettingsResponse, WORK_ITEM_STATUSES, type WorkItemStatus } from '@shared/schemas';
-import { modelOptions } from '@shared/ollamaModels';
+import { INSTALL_OTHER, modelOptions } from '@shared/ollamaModels';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -104,26 +104,86 @@ function ChecklistEditor({ status, items }: { status: WorkItemStatus; items: Ite
 }
 
 const ModelList = z.object({ models: z.array(z.string()) });
+const PullStatus = z.object({
+  pull: z.object({ model: z.string(), host: z.string(), completed: z.number(), total: z.number() }).nullable(),
+  finished: z.object({ id: z.string(), model: z.string(), ok: z.boolean(), error: z.string().optional() }).nullable(),
+});
 
 /** Ollama host and a model dropdown of what is installed on the host typed in the form. Ollama being down never blocks saving. */
 function OllamaFields({ host: savedHost, model: savedModel }: { host: string; model: string }) {
+  const qc = useQueryClient();
   const [host, setHost] = useState(savedHost);
+  const hostInput = useRef<HTMLInputElement>(null);
+  const [selected, setSelected] = useState(savedModel);
+  const [newName, setNewName] = useState('');
+  const [installError, setInstallError] = useState<string | null>(null);
   const models = useQuery({
     queryKey: ['ollama-models', host],
     queryFn: () => apiGet(`/api/ollama/models?host=${encodeURIComponent(host)}`, ModelList),
     retry: false,
   });
-  const options = modelOptions(models.data?.models ?? [], savedModel);
+  const status = useQuery({
+    queryKey: ['ollama-pull'],
+    queryFn: () => apiGet('/api/ollama/pull', PullStatus),
+    refetchInterval: (q) => (q.state.data?.pull ? 1000 : false),
+  });
+  const pulling = status.data?.pull ?? null;
+  const finished = status.data?.finished ?? null;
+
+  // A pull that ends while Settings is open: refresh the list and preselect the new model (unsaved), or show Ollama's message.
+  const seen = useRef<string | null | undefined>(undefined);
+  const sawPull = useRef(false);
+  useEffect(() => {
+    if (pulling) sawPull.current = true;
+    if (!status.data) return;
+    if (seen.current === undefined) seen.current = finished?.id ?? null;
+    if (!finished || finished.id === seen.current || !sawPull.current) return;
+    seen.current = finished.id;
+    if (finished.ok) {
+      setInstallError(null);
+      setSelected(finished.model);
+      void qc.invalidateQueries({ queryKey: ['ollama-models'] });
+    } else setInstallError(finished.error ?? 'Install failed');
+  }, [status.data, pulling, finished, qc]);
+
+  const install = useMutation({
+    mutationFn: (model: string) => apiSend('POST', '/api/ollama/pull', { host: hostInput.current?.value.trim() || host, model }),
+    onMutate: () => setInstallError(null),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ollama-pull'] }),
+    onError: (e) => setInstallError(e.message),
+  });
+
+  const installed = models.data?.models ?? [];
+  const options = modelOptions(installed, savedModel);
+  const missing = !!selected && selected !== INSTALL_OTHER && models.isSuccess && !installed.includes(selected);
+  const percent = pulling && pulling.total > 0 ? Math.floor((pulling.completed / pulling.total) * 100) : 0;
+  const busy = !!pulling || install.isPending;
   return (
     <>
       <Field label="Ollama host" hint="Local model used to describe Sprint work. Nothing is sent to a cloud model.">
-        <Input name="ollamaHost" defaultValue={savedHost} required onBlur={(e) => setHost(e.target.value.trim() || savedHost)} />
+        <Input ref={hostInput} name="ollamaHost" defaultValue={savedHost} required onBlur={(e) => setHost(e.target.value.trim() || savedHost)} />
       </Field>
       <Field label="Ollama model">
         <div>
-          <select name="ollamaModel" defaultValue={savedModel} className="h-9 w-full rounded-[var(--radius)] border border-border bg-background px-3 text-sm">
-            {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <div className="flex items-center gap-2">
+            <select
+              name="ollamaModel"
+              value={selected}
+              onChange={(e) => setSelected(e.target.value)}
+              className="h-9 w-full rounded-[var(--radius)] border border-border bg-background px-3 text-sm"
+            >
+              {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            {pulling && <span role="status" className="whitespace-nowrap text-xs text-muted-foreground">Installing {pulling.model} {percent}%</span>}
+            {missing && <Button variant="outline" type="button" disabled={busy} onClick={() => install.mutate(selected)}>Install</Button>}
+          </div>
+          {selected === INSTALL_OTHER && (
+            <div className="mt-2 flex items-center gap-2">
+              <Input aria-label="Model to install" placeholder="qwen2.5-coder:7b" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              <Button variant="outline" type="button" disabled={busy || !newName.trim()} onClick={() => install.mutate(newName.trim())}>Install</Button>
+            </div>
+          )}
+          {installError && <p role="alert" className="mt-1 text-xs text-destructive">Install failed: {installError}</p>}
           {models.isError && (
             <p role="alert" className="mt-1 text-xs text-destructive">
               Could not list models: {models.error.message}{' '}
@@ -160,6 +220,8 @@ export function SettingsPage() {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    // Choosing "Install another model…" is not a model: keep the saved one.
+    const pickedModel = String(f.get('ollamaModel')).trim();
     const parsed = Settings.safeParse({
       projectsRoot: String(f.get('projectsRoot')).trim(),
       gitlabHosts: lines(String(f.get('gitlabHosts'))),
@@ -177,7 +239,7 @@ export function SettingsPage() {
       sprintReviewEnabled: f.get('sprintReviewEnabled') === 'on',
       dailyAgendaEnabled: f.get('dailyAgendaEnabled') === 'on',
       ollamaHost: String(f.get('ollamaHost')).trim(),
-      ollamaModel: String(f.get('ollamaModel')).trim(),
+      ollamaModel: pickedModel === INSTALL_OTHER ? data.ollamaModel : pickedModel,
     });
     if (!parsed.success) return setMessage({ ok: false, text: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     save.mutate(parsed.data);

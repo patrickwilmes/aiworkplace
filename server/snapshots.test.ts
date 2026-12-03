@@ -22,6 +22,7 @@ function fakeOllama() {
       return 'Built the greeting';
     },
     async listModels() { return []; },
+    async pull() {},
   };
   return f;
 }
