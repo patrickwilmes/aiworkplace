@@ -48,8 +48,12 @@ A main git checkout found under the Projects Root.
 _Avoid_: Repo clone, project
 
 **Worktree**:
-An additional git working directory attached to a Repository, usually serving one Work Item.
+An additional git working directory attached to a Repository, usually serving one Work Item. It can be deleted on its own (Delete Worktree) or as part of Archive.
 _Avoid_: Branch checkout, work tree
+
+**Delete Worktree**:
+Removing one Worktree's folder from disk, at any Status except Archived, without saving a snapshot. The user must acknowledge uncommitted changes (and files git ignores) that will be lost. Branches (local and remote), the Link with its Merge Request, and the Work Item's Status are left untouched; the Link remains, without a Worktree. Distinct from Archive, which preserves everything before retiring the Work Item.
+_Avoid_: Remove, clean up
 
 **Ambiguous Checkout**:
 A directory the scan cannot confidently classify as a Repository or a Worktree; it is flagged for the user to decide.
