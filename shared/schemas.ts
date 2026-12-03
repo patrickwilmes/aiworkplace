@@ -659,8 +659,10 @@ export type ArchiveRecord = z.infer<typeof ArchiveRecord>;
 // ---------- Delete Worktree ----------
 
 export const DeleteWorktreePlan = ArchivePlanLink.extend({
-  /** Reasons the delete would be refused right now (hard problems and uncommitted changes). */
+  /** Hard reasons the delete would be refused right now. */
   blockers: z.array(z.string()),
+  /** The Worktree has uncommitted changes; delete is refused unless `allowDirty` is sent. */
+  needsDirtyOverride: z.boolean(),
   notes: z.array(z.string()),
   planHash: z.string(),
 });
@@ -668,6 +670,7 @@ export type DeleteWorktreePlan = z.infer<typeof DeleteWorktreePlan>;
 
 export const DeleteWorktreeBody = z.object({
   planHash: z.string().min(1),
+  allowDirty: z.boolean().optional(),
 });
 export type DeleteWorktreeBody = z.infer<typeof DeleteWorktreeBody>;
 
