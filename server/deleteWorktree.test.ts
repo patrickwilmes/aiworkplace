@@ -7,7 +7,7 @@ afterAll(cleanupFixtures);
 
 type Booted = Awaited<ReturnType<typeof bootLinked>>;
 const plan = async (t: Booted) => (await t.call('GET', `${t.base}/delete-worktree-plan`)).json();
-const del = (t: Booted, p: { planHash: string }) => t.call('POST', `${t.base}/delete-worktree`, { planHash: p.planHash });
+const del = (t: Booted, p: { planHash: string }, allowDirty?: boolean) => t.call('POST', `${t.base}/delete-worktree`, { planHash: p.planHash, allowDirty });
 
 describe('Delete Worktree', () => {
   it.each(['Inbox', 'In progress', 'In review', 'Done'])('deletes a clean worktree at %s and keeps everything else', async (status) => {
@@ -38,13 +38,39 @@ describe('Delete Worktree', () => {
     await t.app.close();
   });
 
-  it('refuses uncommitted changes', async () => {
+  it('refuses uncommitted changes without the override and deletes with it', async () => {
     const f = await fixture();
     const t = await bootLinked(f);
     fs.writeFileSync(path.join(f.wt, 'new.txt'), 'x');
-    const res = await del(t, await plan(t));
+    fs.writeFileSync(path.join(f.wt, 'README.md'), 'changed');
+    const p = await plan(t);
+    expect(p.needsDirtyOverride).toBe(true);
+    expect(p.dirtyCount).toBeGreaterThan(0);
+    expect(p.blockers).toEqual([]);
+    const res = await del(t, p);
     expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('uncommitted_changes');
     expect(fs.existsSync(f.wt)).toBe(true);
+    expect((await del(t, p, true)).statusCode).toBe(204);
+    expect(fs.existsSync(f.wt)).toBe(false);
+    await t.app.close();
+  });
+
+  it('lists ignored files and keeps unpushed commits on the local branch', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    fs.writeFileSync(path.join(f.wt, '.gitignore'), 'node_modules/\n');
+    await git(f.wt, 'add', '.gitignore');
+    await git(f.wt, 'commit', '-m', 'ignore');
+    fs.mkdirSync(path.join(f.wt, 'node_modules'));
+    fs.writeFileSync(path.join(f.wt, 'node_modules', 'x.js'), 'x');
+    const p = await plan(t);
+    expect(p.unpushedCount).toBe(1);
+    expect(p.ignoredEntries.join(' ')).toContain('node_modules');
+    expect(p.needsDirtyOverride).toBe(false);
+    expect((await del(t, p)).statusCode).toBe(204);
+    expect(fs.existsSync(f.wt)).toBe(false);
+    expect(await git(f.repo, 'log', '--format=%s', '-1', 'feat')).toContain('ignore');
     await t.app.close();
   });
 

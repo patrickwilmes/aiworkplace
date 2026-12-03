@@ -20,15 +20,16 @@ export async function buildDeleteWorktreePlan(ctx: AppContext, linkId: number): 
   if (p.kind !== 'worktree') {
     throw new WorktreeError('no_worktree', 'This Link has no live worktree, so there is nothing to delete. Nothing was changed.', 409);
   }
-  const blockers = [
-    ...p.problems.map((x) => x.replace('if you really want it archived', 'if you really want it deleted')),
-    ...(p.dirtyCount > 0 ? [`The worktree has ${p.dirtyCount} uncommitted change${p.dirtyCount === 1 ? '' : 's'}. Commit or discard them first.`] : []),
-  ];
+  const blockers = p.problems
+    .filter((x) => !x.includes('untracked files is too many'))
+    .map((x) => x.replace('if you really want it archived', 'if you really want it deleted'));
   return {
-    ...p, blockers,
+    ...p, blockers, needsDirtyOverride: p.dirtyCount > 0,
     steps: [`Remove the worktree ${p.worktreePath} (git worktree remove --force)`],
     notes: [
       `The local branch "${p.branch}" and the remote branch are kept.`,
+      ...(p.unpushedCount ? [`${p.unpushedCount} unpushed commit${p.unpushedCount === 1 ? ' is' : 's are'} safe on the kept local branch.`] : []),
+      ...(p.dirtyCount ? [`${p.dirtyCount} uncommitted change${p.dirtyCount === 1 ? '' : 's'} (tracked, staged and untracked) will be lost.`] : []),
       ...(p.ignoredEntries.length ? ['Files that git ignores (for example node_modules or .env) are deleted together with the worktree.'] : []),
       'No snapshot is saved.',
     ],
@@ -42,6 +43,9 @@ export async function deleteWorktree(ctx: AppContext, linkId: number, body: Dele
     throw new WorktreeError('plan_changed', 'The worktree changed since you opened the confirmation screen. Review the updated plan and confirm again. Nothing was changed.', 409);
   }
   if (plan.blockers.length) throw new WorktreeError('cannot_delete', `${plan.blockers.join('\n')}\nNothing was changed.`, 409);
+  if (plan.needsDirtyOverride && !body.allowDirty) {
+    throw new WorktreeError('uncommitted_changes', `The worktree has ${plan.dirtyCount} uncommitted change${plan.dirtyCount === 1 ? '' : 's'} that would be lost. Choose "delete anyway" to confirm. Nothing was changed.`, 409);
+  }
   const wt = plan.worktreePath!;
   if (!(await isRemovable(ctx, plan.repoPath, wt))) {
     throw new WorktreeError('cannot_delete', 'The path is no longer a removable linked worktree. Nothing was changed.', 409);
