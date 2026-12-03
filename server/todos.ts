@@ -6,6 +6,11 @@ import { touchWorkItem } from './workItems.ts';
 
 const bump = touchWorkItem;
 
+function updateKind(done: boolean | undefined): string {
+  if (done === undefined) return 'todo_edited';
+  return done ? 'todo_ticked' : 'todo_unticked';
+}
+
 export function listTodos({ db }: Db, workItemId: number): Todo[] {
   return db.select().from(todos).where(eq(todos.workItemId, workItemId)).orderBy(asc(todos.order), asc(todos.id)).all();
 }
@@ -23,7 +28,7 @@ export function updateTodo(d: Db, id: number, patch: { text?: string; done?: boo
     ? d.db.update(todos).set(clean).where(eq(todos.id, id)).returning().get()
     : d.db.select().from(todos).where(eq(todos.id, id)).get();
   if (!row) return null;
-  bump(d, row.workItemId, now, patch.done === undefined ? 'todo_edited' : patch.done ? 'todo_ticked' : 'todo_unticked');
+  bump(d, row.workItemId, now, updateKind(patch.done));
   return row;
 }
 

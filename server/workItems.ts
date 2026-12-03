@@ -70,7 +70,9 @@ export function updateWorkItem(d: Db, id: number, body: UpdateWorkItemBody, now 
   if (!before) return null;
   if (hasPatch) db.update(workItems).set(patch).where(eq(workItems.id, id)).run();
   const moved = body.status !== undefined && body.status !== before.status;
-  const kind = moved ? 'status' : body.notesMd !== undefined ? 'note_edited' : 'edit';
+  let kind = 'edit';
+  if (moved) kind = 'status';
+  else if (body.notesMd !== undefined) kind = 'note_edited';
   touchWorkItem(d, id, now, kind, moved ? body.status : null);
   return getWorkItem(d, id);
 }

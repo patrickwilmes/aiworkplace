@@ -4,10 +4,10 @@ import { InboxMergeRequest } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
 import { dismissedMergeRequests, inboxTickets, links, workItems } from './db/schema.ts';
 import type { OpenMergeRequest, OpenMergeRequestListing } from './forge.ts';
-import { recordChange } from './workItems.ts';
 import { isDirectory } from './launch.ts';
 import { repoForge } from './push.ts';
 import { managedMap } from './repos.ts';
+import { recordChange } from './workItems.ts';
 import { parseMrRef } from './worktrees.ts';
 
 export const DISCOVERY_WINDOW_DAYS = 90;
