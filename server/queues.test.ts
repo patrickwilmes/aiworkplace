@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { JiraClient } from './jira.ts';
+import type { Db } from './db/index.ts';
 import { links } from './db/schema.ts';
 import { HOST, testApp } from './testutil.ts';
 
@@ -135,8 +136,8 @@ describe('Specifying order rule and Worktree gate', () => {
     const { queue } = (await create(t.app, { entries })).json();
     return { app: t.app, queue, db: t.app.ctx.db };
   };
-  const giveWorktree = (db: { db: { insert: (t: typeof links) => { values: (v: never) => { run: () => void } } } }, id: number) =>
-    db.db.insert(links).values({ workItemId: id, repoPath: '/r', branch: `b${id}`, worktreePath: `/wt/${id}`, createdAt: 1 } as never).run();
+  const giveWorktree = (db: Db, id: number) =>
+    db.db.insert(links).values({ workItemId: id, repoPath: '/r', branch: `b${id}`, worktreePath: `/wt/${id}`, createdAt: 1 }).run();
   const move = (app: App, id: number, status: string) =>
     app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status } });
   const view = async (app: App, id: number) =>
