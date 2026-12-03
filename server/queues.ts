@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
 import { getTicket } from './inbox.ts';
 import type { Db } from './db/index.ts';
 import { appMeta, links, queueItems, queues, workItems } from './db/schema.ts';
@@ -20,6 +20,7 @@ export interface QueueItemView {
   title: string;
   status: string;
   position: number;
+  deferred: boolean;
   /** True for the one item the user may move to Specifying next. */
   specifyNext: boolean;
 }
@@ -72,7 +73,8 @@ export function specifyingBlock(d: Db, workItemId: number): string | null {
   }
   const earlier = d.db.select({ key: workItems.key, status: workItems.status }).from(queueItems)
     .innerJoin(workItems, eq(workItems.id, queueItems.workItemId))
-    .where(and(eq(queueItems.queueId, mine.queueId), lt(queueItems.position, mine.position))).orderBy(queueItems.position).all();
+    .where(and(eq(queueItems.queueId, mine.queueId), lt(queueItems.position, mine.position), eq(queueItems.deferred, false)))
+    .orderBy(queueItems.position).all();
   const open = earlier.find((e) => !reachedReady(e.status as WorkItemStatus));
   return open ? `${open.key} comes earlier in the Queue and has not reached Ready yet (it is ${open.status}).` : null;
 }
@@ -81,10 +83,10 @@ export function queueView(d: Db, id: number): QueueView | null {
   const q = d.db.select().from(queues).where(eq(queues.id, id)).get();
   if (!q) return null;
   const items = d.db.select({
-    id: workItems.id, key: workItems.key, title: workItems.title, status: workItems.status, position: queueItems.position,
+    id: workItems.id, key: workItems.key, title: workItems.title, status: workItems.status, position: queueItems.position, deferred: queueItems.deferred,
   }).from(queueItems).innerJoin(workItems, eq(workItems.id, queueItems.workItemId))
     .where(eq(queueItems.queueId, id)).orderBy(queueItems.position).all();
-  const next = items.find((i) => !reachedReady(i.status as WorkItemStatus))?.id;
+  const next = items.find((i) => !i.deferred && !reachedReady(i.status as WorkItemStatus))?.id;
   return { ...q, items: items.map((i) => ({ ...i, specifyNext: i.id === next && !hasStarted(i.status as WorkItemStatus) })) };
 }
 
@@ -149,4 +151,43 @@ export function addToQueue(d: Db, queueId: number, source: { workItemId: number 
     d.db.insert(queueItems).values({ workItemId, queueId, position: last + 1 }).run();
     return { ok: true, queue: queueView(d, queueId)! };
   })();
+}
+
+export type QueueEditResult =
+  | { ok: true; queue: QueueView }
+  | { ok: false; code: 404; error: 'not_found'; message: string };
+
+const findQueueItem = (d: Db, queueId: number, workItemId: number) =>
+  d.db.select().from(queueItems).where(and(eq(queueItems.workItemId, workItemId), eq(queueItems.queueId, queueId))).get();
+
+const notInQueue = (): QueueEditResult => ({ ok: false, code: 404, error: 'not_found', message: 'Work Item is not in this Queue' });
+
+/** Push a stuck item to the back of its Queue and mark it Deferred, so it no longer blocks later items. */
+export function deferQueueItem(d: Db, queueId: number, workItemId: number): QueueEditResult {
+  return d.sqlite.transaction((): QueueEditResult => {
+    const mine = findQueueItem(d, queueId, workItemId);
+    if (!mine) return notInQueue();
+    const last = d.db.select({ m: sql<number>`max(${queueItems.position})` }).from(queueItems).where(eq(queueItems.queueId, queueId)).get()!.m;
+    d.db.update(queueItems).set({ position: sql`${queueItems.position} - 1` })
+      .where(and(eq(queueItems.queueId, queueId), gt(queueItems.position, mine.position))).run();
+    d.db.update(queueItems).set({ position: last, deferred: true }).where(eq(queueItems.workItemId, workItemId)).run();
+    return { ok: true, queue: queueView(d, queueId)! };
+  })();
+}
+
+/** Take an item out of its Queue. The Work Item and its Status are untouched; the Queue closes ranks. */
+export function removeFromQueue(d: Db, queueId: number, workItemId: number): QueueEditResult {
+  return d.sqlite.transaction((): QueueEditResult => {
+    const mine = findQueueItem(d, queueId, workItemId);
+    if (!mine) return notInQueue();
+    d.db.delete(queueItems).where(eq(queueItems.workItemId, workItemId)).run();
+    d.db.update(queueItems).set({ position: sql`${queueItems.position} - 1` })
+      .where(and(eq(queueItems.queueId, queueId), gt(queueItems.position, mine.position))).run();
+    return { ok: true, queue: queueView(d, queueId)! };
+  })();
+}
+
+/** A Deferred item comes around again once it reaches Specifying. */
+export function clearDeferred(d: Db, workItemId: number): void {
+  d.db.update(queueItems).set({ deferred: false }).where(eq(queueItems.workItemId, workItemId)).run();
 }

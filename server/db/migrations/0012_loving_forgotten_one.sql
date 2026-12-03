@@ -1,0 +1,1 @@
+ALTER TABLE `queue_items` ADD `deferred` integer DEFAULT false NOT NULL;
