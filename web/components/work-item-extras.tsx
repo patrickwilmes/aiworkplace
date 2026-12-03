@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChecklistSectionList, Reference, ReferenceList, Todo, TodoList, WorkItem } from '@shared/schemas';
+import { CurrentSprintResponse, SprintMembersResponse, ChecklistSectionList, Reference, ReferenceList, Todo, TodoList, WorkItem } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { useFeature } from '@/lib/setup';
 import { Button } from '@/components/ui/button';
@@ -241,6 +241,34 @@ export function StatusChecklists({ workItemId }: { workItemId: number }) {
           </ul>
         </div>
       )}
+    </section>
+  );
+}
+
+/** Add or remove a Work Item as an Explicit Member of the active Sprint. Renders nothing without an active Sprint. */
+export function SprintMembership({ item }: { item: WorkItem }) {
+  const qc = useQueryClient();
+  const [err, setErr] = useState<string | null>(null);
+  const current = useQuery({ queryKey: ['sprints', 'current'], queryFn: () => apiGet('/api/sprints/current', CurrentSprintResponse) });
+  const active = !!current.data?.enabled && !!current.data.active;
+  const members = useQuery({
+    queryKey: ['work-items', 'sprint-members'],
+    queryFn: () => apiGet('/api/sprints/current/members', SprintMembersResponse),
+    enabled: active,
+  });
+  const isMember = members.data?.workItemIds.includes(item.id) ?? false;
+  const toggle = useMutation({
+    mutationFn: () => apiSend(isMember ? 'DELETE' : 'PUT', `/api/sprints/current/members/${item.id}`, undefined),
+    onSuccess: () => { setErr(null); void qc.invalidateQueries({ queryKey: ['work-items'] }); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  if (!active || item.status === 'Archived') return null;
+  return (
+    <section aria-label="Sprint" className="flex items-center gap-2">
+      <Button variant="outline" onClick={() => toggle.mutate()} disabled={toggle.isPending || members.isPending}>
+        {isMember ? 'Remove from Sprint' : 'Add to Sprint'}
+      </Button>
+      {err && <span role="alert" className="text-sm text-destructive">{err}</span>}
     </section>
   );
 }

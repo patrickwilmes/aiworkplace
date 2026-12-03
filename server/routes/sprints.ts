@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { StartSprintBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
-import { activeSprint, endSprint, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
+import { activeSprint, addExplicitMember, explicitMemberIds, removeExplicitMember, endSprint, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
 
 export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/sprints/current', async () => ({
@@ -15,6 +15,25 @@ export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): voi
     const active = activeSprint(ctx.db);
     if (!active) return reply.code(404).send({ error: 'no_active_sprint', message: 'No Sprint is active' });
     return sprintDashboard(ctx, active);
+  });
+
+  app.get('/api/sprints/current/members', async () => {
+    const active = activeSprint(ctx.db);
+    return { workItemIds: active ? explicitMemberIds(ctx.db, active.id) : [] };
+  });
+
+  app.put<{ Params: { id: string } }>('/api/sprints/current/members/:id', async (req, reply) => {
+    const result = addExplicitMember(ctx.db, Number(req.params.id));
+    if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/sprints/current/members/:id', async (req, reply) => {
+    const result = removeExplicitMember(ctx.db, Number(req.params.id));
+    if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
   });
 
   app.post('/api/sprints', async (req, reply) => {

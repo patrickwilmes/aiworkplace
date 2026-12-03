@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { AppContext } from './app.ts';
 import type { Db } from './db/index.ts';
-import { links, sprints, workItemChanges, workItems } from './db/schema.ts';
+import { links, sprintMembers, sprints, workItemChanges, workItems } from './db/schema.ts';
 import type { DashboardView, SprintView, WorkItemStatus } from '../shared/schemas.ts';
 
 const dayLabel = (ms: number) =>
@@ -49,6 +49,28 @@ export function endSprint(d: Db, now = Date.now()): SprintResult {
   return { ok: true, sprint: toView(ended) };
 }
 
+export type MemberResult = { ok: true } | { ok: false; code: number; error: string; message: string };
+
+export function addExplicitMember({ db }: Db, workItemId: number): MemberResult {
+  const sprint = db.select().from(sprints).where(isNull(sprints.endedAt)).get();
+  if (!sprint) return { ok: false, code: 409, error: 'no_active_sprint', message: 'No Sprint is active' };
+  const w = db.select().from(workItems).where(eq(workItems.id, workItemId)).get();
+  if (!w) return { ok: false, code: 404, error: 'not_found', message: 'Work Item not found' };
+  if (w.status === 'Archived') return { ok: false, code: 409, error: 'archived', message: 'Archived Work Items cannot be added to a Sprint.' };
+  db.insert(sprintMembers).values({ sprintId: sprint.id, workItemId }).onConflictDoNothing().run();
+  return { ok: true };
+}
+
+export function removeExplicitMember({ db }: Db, workItemId: number): MemberResult {
+  const sprint = db.select().from(sprints).where(isNull(sprints.endedAt)).get();
+  if (!sprint) return { ok: false, code: 409, error: 'no_active_sprint', message: 'No Sprint is active' };
+  db.delete(sprintMembers).where(and(eq(sprintMembers.sprintId, sprint.id), eq(sprintMembers.workItemId, workItemId))).run();
+  return { ok: true };
+}
+
+export const explicitMemberIds = ({ db }: Db, sprintId: number): number[] =>
+  db.select().from(sprintMembers).where(eq(sprintMembers.sprintId, sprintId)).all().map((m) => m.workItemId);
+
 /** Work Items with a commit on a linked branch inside the window. Read live from git (ADR 0001), never stored. */
 async function workItemsWithCommits(ctx: AppContext, startMs: number, endMs: number): Promise<Set<number>> {
   const found = new Set<number>();
@@ -72,13 +94,14 @@ export async function sprintDashboard(ctx: AppContext, sprint: SprintView, now =
   const end = sprint.endedAt ?? now;
   const changes = db.select().from(workItemChanges)
     .where(and(gte(workItemChanges.at, sprint.startedAt), lte(workItemChanges.at, end))).all();
-  const memberIds = new Set([...changes.map((c) => c.workItemId), ...(await workItemsWithCommits(ctx, sprint.startedAt, end))]);
+  const explicit = new Set(explicitMemberIds(ctx.db, sprint.id));
+  const memberIds = new Set([...changes.map((c) => c.workItemId), ...(await workItemsWithCommits(ctx, sprint.startedAt, end)), ...explicit]);
   const movedToDone = new Set(changes.filter((c) => c.toStatus === 'Done').map((c) => c.workItemId));
   const rows = db.select().from(workItems).orderBy(workItems.id).all().filter((w) => memberIds.has(w.id));
-  const item = (w: (typeof rows)[number]) => ({ id: w.id, key: w.key, title: w.title, status: w.status as WorkItemStatus });
+  const item = (w: (typeof rows)[number]) => ({ id: w.id, key: w.key, title: w.title, status: w.status as WorkItemStatus, explicit: explicit.has(w.id) });
   return {
     sprint,
-    done: rows.filter((w) => w.status === 'Done' && movedToDone.has(w.id)).map(item),
+    done: rows.filter((w) => w.status === 'Done' && (movedToDone.has(w.id) || explicit.has(w.id))).map(item),
     groups: GROUP_ORDER
       .map((status) => ({ status, items: rows.filter((w) => w.status === status).map(item) }))
       .filter((g) => g.items.length > 0),

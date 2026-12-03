@@ -911,6 +911,9 @@ export const CurrentSprintResponse = z.object({
 });
 export type CurrentSprintResponse = z.infer<typeof CurrentSprintResponse>;
 
+export const SprintMembersResponse = z.object({ workItemIds: z.array(z.number()) });
+export type SprintMembersResponse = z.infer<typeof SprintMembersResponse>;
+
 export const StartSprintBody = z.object({ name: z.string().trim().max(120).optional() });
 
 export const DashboardItem = z.object({
@@ -918,6 +921,8 @@ export const DashboardItem = z.object({
   key: z.string(),
   title: z.string(),
   status: WorkItemStatus,
+  /** Added to the Sprint by hand. */
+  explicit: z.boolean(),
 });
 export type DashboardItem = z.infer<typeof DashboardItem>;
 

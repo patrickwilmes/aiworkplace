@@ -168,3 +168,9 @@ export const workItemChanges = sqliteTable('work_item_changes', {
   /** Set for status changes only. */
   toStatus: text('to_status'),
 });
+
+/** A Work Item the user added to a Sprint by hand. Members are persisted per Sprint. */
+export const sprintMembers = sqliteTable('sprint_members', {
+  sprintId: integer('sprint_id').notNull().references(() => sprints.id, { onDelete: 'cascade' }),
+  workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.sprintId, t.workItemId] })]);
