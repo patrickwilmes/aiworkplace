@@ -10,6 +10,7 @@ import { Field, Input, Select } from '@/components/ui/field';
 import { AttentionStrip } from '@/components/attention-strip';
 import { DerivedStatusBar } from '@/components/derived-status';
 import { ArchiveSection } from '@/components/archive-panel';
+import { JiraTicketAction } from '@/components/create-ticket';
 import { Links } from '@/components/links';
 import { Notes, References, SpecPath, StatusChecklists, Todos } from '@/components/work-item-extras';
 
@@ -201,6 +202,7 @@ export function WorkItemDetailPage({ id }: { id: string }) {
           Created {new Date(data.createdAt).toLocaleString()} · last activity {ago(data.lastActivityAt)}
         </p>
       </header>
+      <JiraTicketAction item={data} />
       <DerivedStatusBar item={data} />
       <ArchiveSection item={data} />
       {/* Remount on server change so uncontrolled inputs pick up new values. */}
