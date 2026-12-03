@@ -3,7 +3,7 @@
  * spawning so they can be tested against recorded fixtures; see server/fixtures/.
  */
 import type { CiStatus, MergeRequestInfo, PipelineInfo, PipelineJob } from '../shared/schemas.ts';
-import type { ForgeViewer, OpenMergeRequest } from './forge.ts';
+import type { ForgeViewer, MergeRequestActivity, OpenMergeRequest } from './forge.ts';
 
 export class ParseError extends Error {}
 
@@ -260,4 +260,54 @@ export function parseGithubOpenMrs(json: unknown, commitsByNumber?: Map<number, 
       }),
     };
   });
+}
+
+// ---------------- Merge Request activity in a window ----------------
+
+const at = (v: unknown): number => {
+  const t = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isNaN(t) ? 0 : t;
+};
+
+function activity(title: string, url: string, times: { opened: number; merged: number; closed: number }, comments: Array<{ author: string; at: number; body: string }>, viewer: string, since: number): MergeRequestActivity {
+  const inWindow = comments.filter((c) => c.at >= since && c.body.trim());
+  return {
+    title, url,
+    opened: times.opened >= since,
+    merged: times.merged >= since,
+    closed: times.closed >= since && times.merged < since,
+    comments: inWindow.map((c) => ({ author: c.author, own: c.author === viewer, body: c.body.trim() })),
+    lastAt: Math.max(0, ...Object.values(times).filter((t) => t >= since), ...inWindow.map((c) => c.at)),
+  };
+}
+
+/** `merge request` JSON plus its notes (REST). System notes ("added 1 commit") are not review comments. */
+export function parseGitlabMrActivity(mrJson: unknown, notesJson: unknown, viewerLogin: string, since: number): MergeRequestActivity {
+  const m = obj(mrJson, 'merge request');
+  const comments = arr(notesJson, 'notes').filter((n) => n.system !== true).map((n) => ({
+    author: str(obj(n.author, 'note author').username) ?? 'unknown', at: at(n.created_at), body: str(n.body) ?? '',
+  }));
+  return activity(
+    need(m.title, 'title'), need(m.web_url, 'web_url'),
+    { opened: at(m.created_at), merged: at(m.merged_at), closed: at(m.closed_at) },
+    comments, viewerLogin, since,
+  );
+}
+
+/** `gh pr view --json ...` plus the inline review comments from the REST API. */
+export function parseGithubMrActivity(prJson: unknown, inlineJson: unknown, viewerLogin: string, since: number): MergeRequestActivity {
+  const p = obj(prJson, 'pull request');
+  const named = (list: unknown, when: string, user: string) => arr(Array.isArray(list) ? list : [], 'comments').map((c) => ({
+    author: str(obj(c[user] ?? {}, 'author').login) ?? 'unknown', at: at(c[when]), body: str(c.body) ?? '',
+  }));
+  const comments = [
+    ...named(p.comments, 'createdAt', 'author'),
+    ...named(p.reviews, 'submittedAt', 'author'),
+    ...named(inlineJson, 'created_at', 'user'),
+  ];
+  return activity(
+    need(p.title, 'title'), need(p.url, 'url'),
+    { opened: at(p.createdAt), merged: at(p.mergedAt), closed: at(p.closedAt) },
+    comments, viewerLogin, since,
+  );
 }

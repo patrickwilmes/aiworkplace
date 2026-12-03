@@ -3,7 +3,7 @@ import { OllamaUnreachableError, type OllamaClient, type OllamaRequest } from '.
 import fs from 'node:fs';
 import path from 'node:path';
 import { bootLinked, fixture, git, runner } from './gitfixture.ts';
-import { HOST, testApp } from './testutil.ts';
+import { fakeForge, HOST, testApp } from './testutil.ts';
 
 let close: (() => Promise<unknown>) | undefined;
 afterEach(async () => close?.());
@@ -312,5 +312,63 @@ describe('Commits in the window feed the Daily Agenda', () => {
       expect(ollama.requests[0]!.prompt).not.toContain('lost work');
       expect(ollama.requests[0]!.prompt).toContain('moved to Done');
     });
+  });
+});
+
+describe('Merge Request activity feeds the Daily Agenda', () => {
+  const HOUR = 3_600_000;
+  const boot = async () => {
+    const ollama: OllamaClient & { requests: OllamaRequest[] } = { requests: [], async generate(req) { ollama.requests.push(req); return '- I shipped'; } };
+    const glab = fakeForge('glab', 'glab 1.0');
+    const t = await testApp({ ollama, glab });
+    close = () => t.app.close();
+    await setSettings(t.app, { dailyAgendaEnabled: true });
+    const w = (await t.app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key: 'M-1', title: 'Mr work', status: 'In review' } })).json();
+    const old = Date.now() - 72 * HOUR;
+    t.app.ctx.db.sqlite.prepare('update work_items set updated_at = ?, last_activity_at = ? where id = ?').run(old, old, w.id);
+    t.app.ctx.db.sqlite.prepare('update work_item_changes set at = ?').run(old);
+    t.app.ctx.db.sqlite.prepare('insert into links (work_item_id, repo_path, branch, mr_ref, created_at) values (?, ?, ?, ?, ?)')
+      .run(w.id, '/nowhere', 'feat', JSON.stringify({ forge: 'gitlab', number: 7, url: 'https://x/mr/7' }), old);
+    const generate = async () => {
+      await t.app.inject({ method: 'POST', url: '/api/daily-agenda/generate', headers: HOST, payload: {} });
+      for (let i = 0; i < 400; i++) {
+        if (!(await t.app.inject({ method: 'GET', url: '/api/daily-agenda/status', headers: HOST })).json().running) break;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      return (await t.app.inject({ method: 'GET', url: '/api/daily-agenda', headers: HOST })).json().agenda;
+    };
+    return { t, glab, ollama, generate };
+  };
+
+  it('lists an item with only in-window Merge Request activity and gives the model the events and comments', async () => {
+    const { glab, ollama, generate } = await boot();
+    glab.activity = {
+      title: 'Add widgets', url: 'https://x/mr/7', opened: false, merged: true, closed: false, lastAt: Date.now() - HOUR,
+      comments: [{ author: 'bob', own: false, body: 'Please rename this' }, { author: 'me', own: true, body: 'Renamed it' }],
+    };
+    const agenda = await generate();
+    expect(agenda.text).toContain('## M-1 Mr work');
+    const prompt = ollama.requests[0]!.prompt;
+    expect(prompt).toContain('Add widgets (merged in the window)');
+    expect(prompt).toContain('received from bob: Please rename this');
+    expect(prompt).toContain('I posted: Renamed it');
+    expect(glab.activityCalls).toEqual([7]);
+  });
+
+  it('does not list an item whose Merge Request had no activity in the window', async () => {
+    const { ollama, generate } = await boot();
+    expect(await generate()).toBeNull();
+    expect(ollama.requests).toHaveLength(0);
+  });
+
+  it('still writes the item up when the Forge fails, with a visible note, and stores nothing else', async () => {
+    const { t, glab, ollama, generate } = await boot();
+    t.app.ctx.db.sqlite.prepare('update work_items set updated_at = ?').run(Date.now() - HOUR);
+    glab.failWith = 'glab: not authenticated';
+    const agenda = await generate();
+    expect(agenda.text).toContain('## M-1 Mr work\n\n- I shipped');
+    expect(agenda.text).toContain('_Merge Request information unavailable_');
+    expect(ollama.requests[0]!.prompt).toContain('Merge Request information unavailable');
+    expect(JSON.stringify(agenda)).not.toContain('not authenticated');
   });
 });

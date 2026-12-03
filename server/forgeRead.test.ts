@@ -5,7 +5,7 @@ import { createGhAdapter, createGlabAdapter } from './forge.ts';
 import {
   countGithubUnresolved, countGitlabUnresolved, githubStatus, gitlabStatus, isSupportedVersion, latestGitlabPipelineId,
   logTail, ParseError, parseGithubOpenMrs, parseGithubPr, parseGithubRuns, parseGithubViewer, parseGitlabMr, parseGitlabOpenMr,
-  parseGitlabPipeline, parseGitlabViewer, parseJson, worstStatus,
+  parseGithubMrActivity, parseGitlabMrActivity, parseGitlabPipeline, parseGitlabViewer, parseJson, worstStatus,
 } from './forgeRead.ts';
 import { fakeRunner } from './testutil.ts';
 import type { ExecResult, Runner } from './exec.ts';
@@ -269,5 +269,38 @@ describe('open Merge Request discovery parsers', () => {
     expect(r.calls.find((c) => c[1] === 'pr' && c[2] === 'list')!.join(',')).not.toContain('commits');
     expect(r.calls.find((c) => c[1] === 'pr' && c[2] === 'list')!.join(' ')).toContain('updated:>=2026-09-01');
     await expect(createGhAdapter(scripted(() => ({ exitCode: 1, stderr: 'not logged in' }))).listOpenMergeRequests('/r', '2026-09-01T00:00:00Z')).rejects.toThrow('not logged in');
+  });
+});
+
+describe('Merge Request activity parsers', () => {
+  const since = Date.parse('2026-12-02T12:00:00Z');
+
+  it('reads GitLab events and user notes in the window, skipping system notes', () => {
+    const a = parseGitlabMrActivity(
+      { title: 'T', web_url: 'u', created_at: '2026-11-01T00:00:00Z', merged_at: '2026-12-03T08:00:00Z', closed_at: null },
+      [
+        { system: false, author: { username: 'bob' }, created_at: '2026-12-03T07:00:00Z', body: 'rename' },
+        { system: false, author: { username: 'me' }, created_at: '2026-12-03T07:30:00Z', body: 'done' },
+        { system: true, author: { username: 'me' }, created_at: '2026-12-03T07:31:00Z', body: 'added 1 commit' },
+        { system: false, author: { username: 'bob' }, created_at: '2026-11-20T00:00:00Z', body: 'old' },
+      ],
+      'me', since,
+    );
+    expect(a).toMatchObject({ opened: false, merged: true, closed: false, lastAt: Date.parse('2026-12-03T08:00:00Z') });
+    expect(a.comments).toEqual([{ author: 'bob', own: false, body: 'rename' }, { author: 'me', own: true, body: 'done' }]);
+  });
+
+  it('reads GitHub events, comments, reviews and inline comments in the window', () => {
+    const a = parseGithubMrActivity(
+      {
+        title: 'T', url: 'u', createdAt: '2026-12-03T01:00:00Z', mergedAt: null, closedAt: null,
+        comments: [{ author: { login: 'bob' }, createdAt: '2026-12-03T02:00:00Z', body: 'hi' }],
+        reviews: [{ author: { login: 'bob' }, submittedAt: '2026-12-03T03:00:00Z', body: '' }],
+      },
+      [{ user: { login: 'me' }, created_at: '2026-12-03T04:00:00Z', body: 'fixed' }],
+      'me', since,
+    );
+    expect(a).toMatchObject({ opened: true, merged: false, closed: false });
+    expect(a.comments).toEqual([{ author: 'bob', own: false, body: 'hi' }, { author: 'me', own: true, body: 'fixed' }]);
   });
 });
