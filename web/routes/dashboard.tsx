@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, DashboardView, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardResponse, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
@@ -22,6 +22,33 @@ function Description({ id, current }: { id: number; current: WorkItemDetail['des
         {gen.isPending ? 'Generating…' : current.state === 'generated' ? 'Regenerate' : 'Generate'}
       </Button>
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+    </div>
+  );
+}
+
+function FrozenDetail({ frozen }: { frozen: NonNullable<DashboardItem['frozen']> }) {
+  const { description, mergeRequests } = frozen;
+  return (
+    <div className="mt-1 space-y-2 rounded-[var(--radius)] border border-border p-3 text-sm">
+      <div>
+        <h3 className="font-medium">What was done</h3>
+        {description.state === 'generated'
+          ? <p className="whitespace-pre-wrap">{description.text}</p>
+          : <p className="text-muted-foreground">Not generated yet.</p>}
+      </div>
+      <div>
+        <h3 className="font-medium">Merge Requests</h3>
+        {mergeRequests.length === 0 ? <p className="text-muted-foreground">None.</p> : (
+          <ul>
+            {mergeRequests.map((m) => (
+              <li key={m.linkId}>
+                <a className="underline" href={m.url} target="_blank" rel="noopener noreferrer">{m.forge === 'gitlab' ? '!' : '#'}{m.number}</a>
+                {m.state && <span className="ml-2 rounded border border-border px-1 text-xs">{m.state}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
@@ -68,7 +95,7 @@ function Section({ title, items, onRemove }: { title: string; items: DashboardIt
             {i.explicit && onRemove && (
               <Button variant="outline" className="ml-2" aria-label={`Remove ${i.key} from Sprint`} onClick={() => onRemove(i.id)}>Remove</Button>
             )}
-            {open === i.id && <Detail id={i.id} />}
+            {open === i.id && (i.frozen ? <FrozenDetail frozen={i.frozen} /> : <Detail id={i.id} />)}
           </li>
         ))}
       </ul>
@@ -82,10 +109,11 @@ export function DashboardPage() {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const current = useQuery({ queryKey: ['sprints', 'current'], queryFn: () => apiGet('/api/sprints/current', CurrentSprintResponse) });
-  const live = useQuery({
-    queryKey: ['work-items', 'sprint-dashboard'],
-    queryFn: () => apiGet('/api/sprints/current/dashboard', DashboardView),
-    enabled: !!current.data?.active,
+  const [selection, setSelection] = useState<string | undefined>(undefined);
+  const shown = useQuery({
+    queryKey: ['work-items', 'sprint-dashboard', selection],
+    queryFn: () => apiGet(`/api/dashboard${selection ? `?sprint=${selection}` : ''}`, DashboardResponse),
+    enabled: !!current.data,
   });
   const refresh = () => {
     setError(null);
@@ -130,6 +158,20 @@ export function DashboardPage() {
         {active && <Button variant="outline" onClick={() => end.mutate()} disabled={end.isPending}>End Sprint</Button>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {shown.data && shown.data.options.length > 0 && (
+        <select
+          aria-label="Sprint to show"
+          className="rounded-[var(--radius)] border border-border bg-background px-2 py-1 text-sm"
+          value={shown.data.selected ? (shown.data.selected.kind === 'current' ? 'current' : String(shown.data.selected.id)) : ''}
+          onChange={(e) => setSelection(e.target.value)}
+        >
+          {shown.data.options.map((o) => (
+            <option key={`${o.kind}-${o.id}`} value={o.kind === 'current' ? 'current' : String(o.id)}>
+              {o.kind === 'current' ? `Current Sprint: ${o.name}` : o.name}
+            </option>
+          ))}
+        </select>
+      )}
       {active && (
         <p role="status">Current Sprint: <strong>{active.name}</strong> <span className="text-sm text-muted-foreground">(started {when(active.startedAt)})</span></p>
       )}
@@ -152,15 +194,19 @@ export function DashboardPage() {
           <Button type="submit" variant="outline" disabled={addMember.isPending}>Add Work Item</Button>
         </form>
       )}
-      {active && live.data && (
-        <div className="space-y-4">
-          {live.data.done.length > 0 && <Section title="Done" items={live.data.done} onRemove={(id) => removeMember.mutate(id)} />}
-          {live.data.groups.map((g) => <Section key={g.status} title={g.status} items={g.items} onRemove={(id) => removeMember.mutate(id)} />)}
-          {live.data.done.length === 0 && live.data.groups.length === 0 && (
-            <p className="text-sm text-muted-foreground">Nothing has changed in this Sprint yet.</p>
-          )}
-        </div>
-      )}
+      {shown.data?.view && (() => {
+        const view = shown.data.view;
+        const onRemove = shown.data.selected?.kind === 'current' ? (id: number) => removeMember.mutate(id) : undefined;
+        return (
+          <div className="space-y-4">
+            {view.done.length > 0 && <Section title="Done" items={view.done} onRemove={onRemove} />}
+            {view.groups.map((g) => <Section key={g.status} title={g.status} items={g.items} onRemove={onRemove} />)}
+            {view.done.length === 0 && view.groups.length === 0 && (
+              <p className="text-sm text-muted-foreground">{onRemove ? 'Nothing has changed in this Sprint yet.' : 'Nothing was recorded in this Sprint.'}</p>
+            )}
+          </div>
+        );
+      })()}
       {!active && (
         <form
           aria-label="Start Sprint"

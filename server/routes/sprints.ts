@@ -4,7 +4,8 @@ import { StartSprintBody } from '../../shared/schemas.ts';
 import { generateDescription } from '../descriptions.ts';
 import { getWorkItem } from '../workItems.ts';
 import type { AppContext } from '../app.ts';
-import { activeSprint, addExplicitMember, explicitMemberIds, removeExplicitMember, endSprint, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
+import { dashboard, endSprintWithSnapshot } from '../snapshots.ts';
+import { activeSprint, addExplicitMember, explicitMemberIds, removeExplicitMember, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
 
 export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/sprints/current', async () => ({
@@ -12,6 +13,12 @@ export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): voi
     active: activeSprint(ctx.db),
     hasSprints: hasSprints(ctx.db),
   }));
+
+  app.get<{ Querystring: { sprint?: string } }>('/api/dashboard', async (req, reply) => {
+    const result = await dashboard(ctx, req.query.sprint);
+    if ('notFound' in result) return reply.code(404).send({ error: 'not_found', message: 'No such Snapshot' });
+    return result;
+  });
 
   app.get('/api/sprints/current/dashboard', async (_req, reply) => {
     const active = activeSprint(ctx.db);
@@ -59,7 +66,7 @@ export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): voi
   });
 
   app.post('/api/sprints/current/end', async (_req, reply) => {
-    const result = endSprint(ctx.db);
+    const result = await endSprintWithSnapshot(ctx);
     if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
     ctx.hub.publish({ type: 'sprints' });
     return result.sprint;

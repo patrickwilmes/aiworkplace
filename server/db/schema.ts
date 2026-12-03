@@ -182,3 +182,11 @@ export const workItemDescriptions = sqliteTable('work_item_descriptions', {
   truncated: integer('truncated', { mode: 'boolean' }).notNull(),
   generatedAt: integer('generated_at').notNull(),
 });
+
+/** The frozen, read-only record made when a Sprint ends. `content` is the JSON of a DashboardView. */
+export const sprintSnapshots = sqliteTable('sprint_snapshots', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  sprintId: integer('sprint_id').notNull().unique().references(() => sprints.id, { onDelete: 'cascade' }),
+  createdAt: integer('created_at').notNull(),
+  content: text('content').notNull(),
+});

@@ -6,10 +6,10 @@ import { links } from './db/schema.ts';
 import { listReferences } from './references.ts';
 import { parseMrRef } from './worktrees.ts';
 
-/** Description, References and Merge Requests of a Work Item. State is read live; an unreachable Forge leaves it null. */
-export async function workItemDetail(ctx: AppContext, workItemId: number): Promise<WorkItemDetail> {
+/** Merge Requests of a Work Item. State is read live; an unreachable Forge leaves it null. */
+export async function detailMergeRequests(ctx: AppContext, workItemId: number): Promise<DetailMergeRequest[]> {
   const rows = ctx.db.db.select().from(links).where(eq(links.workItemId, workItemId)).orderBy(asc(links.id)).all();
-  const mergeRequests = await Promise.all(
+  return Promise.all(
     rows.flatMap((row) => {
       const mr = parseMrRef(row.mrRef);
       return mr ? [{ row, mr }] : [];
@@ -22,5 +22,10 @@ export async function workItemDetail(ctx: AppContext, workItemId: number): Promi
       }
     }),
   );
+}
+
+/** Description, References and Merge Requests of a Work Item. */
+export async function workItemDetail(ctx: AppContext, workItemId: number): Promise<WorkItemDetail> {
+  const mergeRequests = await detailMergeRequests(ctx, workItemId);
   return { description: getDescription(ctx, workItemId), references: listReferences(ctx.db, workItemId), mergeRequests };
 }
