@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { removeArchivedFromQueue } from './queues.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -10,6 +9,7 @@ import { archiveRecords, workItems } from './db/schema.ts';
 import { parseWorktreeList } from './gitParse.ts';
 import { managedMap } from './repos.ts';
 import { isProtectedBranch } from './push.ts';
+import { removeArchivedFromQueue } from './queues.ts';
 import { listLinks, normalizePath, slugify, WorktreeError } from './worktrees.ts';
 
 const T = 60_000;

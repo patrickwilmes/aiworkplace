@@ -108,8 +108,8 @@ export function settleQueue(d: Db, queueId: number, now = Date.now()): void {
   const done = statuses.every((s) => s.status === 'Done');
   const q = d.db.select().from(queues).where(eq(queues.id, queueId)).get();
   if (!q) return;
-  if (done && q.finishedAt === null) d.db.update(queues).set({ finishedAt: now }).where(eq(queues.id, queueId)).run();
-  if (!done && q.finishedAt !== null) d.db.update(queues).set({ finishedAt: null }).where(eq(queues.id, queueId)).run();
+  if (done === (q.finishedAt !== null)) return;
+  d.db.update(queues).set({ finishedAt: done ? now : null }).where(eq(queues.id, queueId)).run();
 }
 
 /** Re-evaluate the Queue a Work Item belongs to, after its Status changed. */
