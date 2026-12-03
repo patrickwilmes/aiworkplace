@@ -11,4 +11,5 @@ Each Work Item in a Snapshot gets a short description of what was done, written 
 - Ollama being unavailable never blocks End. Affected items are marked "not generated yet" and can be generated later with a button.
 - A new Settings section holds the Ollama host (default `localhost:11434`) and model name.
 - Large diffs are trimmed (generated and lock files dropped, biggest files cut) and the description says when it was truncated.
+- Installing a model from Settings downloads weights from Ollama's registry. Only the model name leaves the machine; no project or client code does.
 - A Snapshot's Merge Request list and states are frozen at End as well, so a later merge never rewrites history.
