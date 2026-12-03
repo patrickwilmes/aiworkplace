@@ -6,10 +6,10 @@ import { links, workItemDescriptions, workItems } from './db/schema.ts';
 import { explicitMemberIds } from './sprints.ts';
 import { managedMap } from './repos.ts';
 
-const MAX_DIFF_CHARS = 24_000;
+export const MAX_DIFF_CHARS = 24_000;
 const MAX_SPEC_CHARS = 8_000;
-const COMMIT_MARK = '\u0001COMMIT ';
-const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|go\.sum|composer\.lock|Gemfile\.lock|dist\/|build\/|node_modules\/)|\.(lock|min\.js|min\.css|map|snap)$|\.generated\./;
+export const COMMIT_MARK = '\u0001COMMIT ';
+export const GENERATED_FILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|go\.sum|composer\.lock|Gemfile\.lock|dist\/|build\/|node_modules\/)|\.(lock|min\.js|min\.css|map|snap)$|\.generated\./;
 export const TRUNCATION_NOTE = 'The input was truncated, so this description may be incomplete.';
 
 export const getDescription = (ctx: AppContext, workItemId: number): WorkItemDescription => {
@@ -17,7 +17,7 @@ export const getDescription = (ctx: AppContext, workItemId: number): WorkItemDes
   return row ? { state: 'generated', text: row.text, truncated: row.truncated, generatedAt: row.generatedAt } : { state: 'not_generated' };
 };
 
-interface Input { messages: string[]; files: string[]; truncated: boolean }
+export interface Input { messages: string[]; files: string[]; truncated: boolean }
 
 /** Splits `git log -p` output into commit subjects and per-file patches, dropping generated files and cutting the biggest. */
 export function trimLog(log: string, maxChars = MAX_DIFF_CHARS): Input {
@@ -31,7 +31,7 @@ export function trimLog(log: string, maxChars = MAX_DIFF_CHARS): Input {
     if (cur) cur.text += line + '\n';
   }
   let truncated = false;
-  let kept = sections.filter((s) => !GENERATED.test(s.path));
+  let kept = sections.filter((s) => !GENERATED_FILES.test(s.path));
   if (kept.length < sections.length) truncated = true;
   let total = kept.reduce((n, s) => n + s.text.length, 0);
   while (total > maxChars && kept.length > 0) {

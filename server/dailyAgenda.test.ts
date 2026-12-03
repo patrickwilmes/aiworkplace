@@ -1,5 +1,9 @@
+import { afterAll } from 'vitest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OllamaClient, OllamaRequest } from './ollama.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { bootLinked, fixture, git, runner } from './gitfixture.ts';
 import { HOST, testApp } from './testutil.ts';
 
 let close: (() => Promise<unknown>) | undefined;
@@ -173,5 +177,71 @@ describe('Generate a Daily Agenda', () => {
     const s = await settle(app);
     expect(s.error).toContain('not available');
     expect(await read(app)).toEqual(good);
+  });
+});
+
+describe('Commits in the window feed the Daily Agenda', () => {
+  type Ollama = OllamaClient & { requests: OllamaRequest[] };
+  const boot = async () => {
+    const f = await fixture();
+    const ollama: Ollama = { requests: [], async generate(req) { ollama.requests.push(req); return '- I built it'; } };
+    const t = await bootLinked(f, { ollama });
+    close = () => t.app.close();
+    const s = (await t.call('GET', '/api/settings')).json();
+    await t.call('PUT', '/api/settings', { ...s, jiraTokenSet: undefined, feedbackTokenSet: undefined, dailyAgendaEnabled: true, projectsRoot: f.projects });
+    // Make the Work Item old so only commits can qualify it.
+    const old = Date.now() - 72 * 3_600_000;
+    t.app.ctx.db.sqlite.prepare('update work_items set updated_at = ?, last_activity_at = ?').run(old, old);
+    t.app.ctx.db.sqlite.prepare('update work_item_changes set at = ?').run(old);
+    const commit = async (file: string, content: string, msg: string, email = 't@t', iso?: string) => {
+      fs.writeFileSync(path.join(f.wt, file), content);
+      await git(f.wt, 'add', '.');
+      const r = await runner.run('git', ['-c', 'user.name=X', '-c', `user.email=${email}`, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', msg], {
+        cwd: f.wt, env: iso ? { ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso } : process.env,
+      });
+      if (r.exitCode !== 0) throw new Error(r.stderr);
+    };
+    const generate = async () => {
+      await t.call('POST', '/api/daily-agenda/generate', {});
+      for (let i = 0; i < 400; i++) {
+        const s = (await t.call('GET', '/api/daily-agenda/status')).json();
+        if (!s.running) break;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      return (await t.call('GET', '/api/daily-agenda')).json().agenda;
+    };
+    return { t, ollama, commit, generate };
+  };
+
+  it('includes a Work Item that only has an in-window commit by the configured author', async () => {
+    const { ollama, commit, generate } = await boot();
+    await commit('a.txt', 'hello\n', 'add greeting');
+    const agenda = await generate();
+    expect(agenda.text).toContain('## K-1 work');
+    expect(ollama.requests[0]!.prompt).toContain('add greeting');
+    expect(ollama.requests[0]!.prompt).toContain('+hello');
+  });
+
+  it('ignores other authors, merge commits and commits outside the window', async () => {
+    const { t, ollama, commit, generate } = await boot();
+    await commit('o.txt', 'other\n', 'theirs', 'other@x');
+    await commit('old.txt', 'old\n', 'ancient mine', 't@t', '2020-01-01T00:00:00Z');
+    await commit('m.txt', 'mine\n', 'mine today');
+    await generate();
+    const prompt = ollama.requests[0]!.prompt;
+    expect(prompt).toContain('mine today');
+    expect(prompt).not.toContain('theirs');
+    expect(prompt).not.toContain('ancient mine');
+    expect(t.link.branch).toBe('feat');
+  });
+
+  it('notes the truncation when diffs were cut', async () => {
+    const { ollama, commit, generate } = await boot();
+    await commit('package-lock.json', 'LOCKDATA\n', 'bump');
+    await commit('s.txt', 'SMALL\n', 'small');
+    const agenda = await generate();
+    expect(ollama.requests[0]!.prompt).not.toContain('LOCKDATA');
+    expect(ollama.requests[0]!.prompt).toContain('truncated');
+    expect(agenda.text).toContain('truncated');
   });
 });
