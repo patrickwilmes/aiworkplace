@@ -575,7 +575,8 @@ test('starts and ends a Sprint from the Dashboard', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('End the Sprint first');
 
   await nav(page, 'Dashboard');
-  await page.getByRole('button', { name: 'End Sprint' }).click();
+  await page.getByRole('button', { name: 'End Sprint', exact: true }).click();
+  await page.getByRole('button', { name: 'End Sprint and archive' }).click();
   await expect(page.getByRole('button', { name: 'Start Sprint' })).toBeVisible();
 
   await nav(page, 'Settings');

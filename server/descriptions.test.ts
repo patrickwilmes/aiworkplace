@@ -5,6 +5,12 @@ import type { OllamaClient, OllamaRequest } from './ollama.ts';
 import { bootLinked, cleanupFixtures, fixture, git, runner } from './gitfixture.ts';
 
 afterAll(cleanupFixtures);
+
+type Caller = { call: (m: 'GET' | 'POST', u: string, p?: Record<string, unknown>) => Promise<{ statusCode: number; json: () => any }> };
+async function endOf(t: Caller, extra: Record<string, unknown> = {}) {
+  const plan = await t.call('GET', '/api/sprints/current/end-plan');
+  return t.call('POST', '/api/sprints/current/end', { confirm: true, planHash: plan.statusCode === 200 ? plan.json().planHash : 'none', ...extra });
+}
 let close: (() => Promise<unknown>) | undefined;
 afterEach(async () => close?.());
 
@@ -142,7 +148,7 @@ describe('Work Item description', () => {
 
   it('is refused without an active Sprint', async () => {
     const { t } = await boot();
-    await t.call('POST', '/api/sprints/current/end');
+    await endOf(t);
     const res = await t.call('POST', `/api/work-items/${t.wi.id}/description`);
     expect(res.statusCode).toBe(409);
   });

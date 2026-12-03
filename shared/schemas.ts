@@ -907,6 +907,31 @@ export const SprintView = z.object({
 });
 export type SprintView = z.infer<typeof SprintView>;
 
+export const EndPlanItem = z.object({
+  workItemId: z.number().int(),
+  key: z.string(),
+  title: z.string(),
+  plan: ArchivePlan.nullable(),
+  /** Why this item cannot be archived as things stand: plan problems, unpushed commits, an incomplete Done checklist. */
+  problems: z.array(z.string()),
+  /** True when the problems are only unpushed commits, which `allowUnpushed` overrides. */
+  unpushedOnly: z.boolean(),
+});
+export type EndPlanItem = z.infer<typeof EndPlanItem>;
+
+/** The one combined confirmation shown on End: every Done Work Item with its Archive plan problems. */
+export const EndPlan = z.object({ items: z.array(EndPlanItem), planHash: z.string() });
+export type EndPlan = z.infer<typeof EndPlan>;
+
+export const EndSprintBody = z.object({
+  confirm: z.literal(true),
+  planHash: z.string().min(1),
+  /** Done Work Items left unticked: they stay Done and are archived at the next End. */
+  exclude: z.array(z.number().int()).default([]),
+  allowUnpushed: z.boolean().default(false),
+});
+export type EndSprintBody = z.infer<typeof EndSprintBody>;
+
 export const CurrentSprintResponse = z.object({
   enabled: z.boolean(),
   active: SprintView.nullable(),
