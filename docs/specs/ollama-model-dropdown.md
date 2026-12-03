@@ -82,7 +82,7 @@ The text box becomes a dropdown of the models installed on the Ollama host typed
 - Persisting pull state across server restarts.
 - macOS system notifications.
 - Checking for free disk space or showing download size before pulling.
-- Choosing different models for different features. There is still one Ollama model setting.
+- Choosing different models for different features. There is still one Ollama model setting. (The Daily Agenda page overrides the model for itself only, from its own dropdown; no second setting was added. See `docs/specs/daily-agenda.md`.)
 - HTTP/2 or any transport change. The existing event stream covers the push.
 
 ## Further Notes
