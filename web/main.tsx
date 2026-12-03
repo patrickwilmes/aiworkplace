@@ -10,6 +10,7 @@ import { apiGet } from './lib/api';
 import { FeedbackBubble } from './components/feedback';
 import { ThemeToggle } from './components/theme-toggle';
 import { useKeyboardShortcuts } from './lib/shortcuts';
+import { ToastHost } from './components/toasts';
 import { useLiveUpdates } from './lib/live';
 import { DailyAgendaPage } from './routes/daily-agenda';
 import { DashboardPage } from './routes/dashboard';
@@ -37,6 +38,14 @@ function ServerBanner() {
 }
 
 function Root() {
+  return (
+    <ToastHost>
+      <Shell />
+    </ToastHost>
+  );
+}
+
+function Shell() {
   const sprint = useQuery({ queryKey: ['sprints', 'current'], queryFn: () => apiGet('/api/sprints/current', CurrentSprintResponse) });
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
   useLiveUpdates();

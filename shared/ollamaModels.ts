@@ -13,3 +13,15 @@ export function modelOptions(installed: readonly string[], saved: string): Model
   options.push({ value: INSTALL_OTHER, label: 'Install another model…' });
   return options;
 }
+
+export interface FinishedPullResult {
+  id: string;
+  model: string;
+  ok: boolean;
+  error?: string;
+}
+
+/** Whether a finished pull result still needs a toast: only when its id has not been toasted yet. */
+export function needsToast(finished: FinishedPullResult | null | undefined, toasted: ReadonlySet<string>): finished is FinishedPullResult {
+  return !!finished && !toasted.has(finished.id);
+}

@@ -25,7 +25,10 @@ export class PullTracker {
   private active: ActivePull | null = null;
   private last: FinishedPull | null = null;
 
-  constructor(private readonly client: OllamaClient) {}
+  constructor(
+    private readonly client: OllamaClient,
+    private readonly onFinished?: (result: FinishedPull) => void,
+  ) {}
 
   status(): PullStatus {
     return { pull: this.active && { ...this.active }, finished: this.last };
@@ -39,6 +42,7 @@ export class PullTracker {
     const finish = (result: { ok: boolean; error?: string }) => {
       this.active = null;
       this.last = { id: randomUUID(), model, ...result };
+      this.onFinished?.(this.last);
     };
     this.client
       .pull(host, model, (p) => Object.assign(active, p))

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { OllamaUnreachableError, type OllamaClient } from './ollama.ts';
+import type { SseEvent } from '../shared/schemas.ts';
 import { HOST, testApp } from './testutil.ts';
 
 let close: (() => Promise<unknown>) | undefined;
@@ -71,7 +72,9 @@ describe('Ollama pull', () => {
     close = () => t.app.close();
     const post = (payload: Record<string, unknown>) => t.app.inject({ method: 'POST', url: '/api/ollama/pull', headers: HOST, payload });
     const status = async () => (await t.app.inject({ method: 'GET', url: '/api/ollama/pull', headers: HOST })).json();
-    return { post, status, release, hosts };
+    const events: SseEvent[] = [];
+    t.app.ctx.hub.subscribe((e) => events.push(e));
+    return { post, status, release, hosts, events };
   };
   const settle = () => new Promise((r) => setTimeout(r, 10));
 
@@ -99,5 +102,21 @@ describe('Ollama pull', () => {
     await post({ model: 'typo' });
     await settle();
     expect((await status()).finished).toMatchObject({ model: 'typo', ok: false, error: 'pull model manifest: file does not exist' });
+  });
+  it('publishes ollama-pull-finished once with the stable id on success', async () => {
+    const { post, status, events } = await bootPull('ok');
+    await post({ model: 'qwen2.5-coder:7b' });
+    await settle();
+    const finished = events.filter((e) => e.type === 'ollama-pull-finished');
+    expect(finished).toHaveLength(1);
+    expect(finished[0]!.data).toEqual({ id: (await status()).finished.id, model: 'qwen2.5-coder:7b', ok: true });
+  });
+  it('publishes ok: false with Ollama’s message on failure', async () => {
+    const { post, events } = await bootPull('error');
+    await post({ model: 'typo' });
+    await settle();
+    const finished = events.filter((e) => e.type === 'ollama-pull-finished');
+    expect(finished).toHaveLength(1);
+    expect(finished[0]!.data).toMatchObject({ model: 'typo', ok: false, error: 'pull model manifest: file does not exist' });
   });
 });
