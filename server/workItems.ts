@@ -1,7 +1,7 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, isNull, sql } from 'drizzle-orm';
 import type { CreateWorkItemBody, UpdateWorkItemBody, WorkItem } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
-import { workItems } from './db/schema.ts';
+import { sprints, workItemChanges, workItems } from './db/schema.ts';
 import { jiraStatusMap } from './inbox.ts';
 
 export class DuplicateKeyError extends Error {
@@ -19,9 +19,16 @@ const withJira = (d: Db, rows: Row[]): WorkItem[] => {
 };
 const withJiraOne = (d: Db, r: Row): WorkItem => withJira(d, [r])[0]!;
 
-/** The only place that stamps a Work Item's update and last-activity time. */
-export function touchWorkItem({ db }: Db, id: number, now = Date.now()): void {
-  db.update(workItems).set({ updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, id)).run();
+/** Records a change for Sprint Review. Does nothing unless a Sprint is active. */
+export function recordChange({ db }: Db, workItemId: number, kind: string, now = Date.now(), toStatus: string | null = null): void {
+  if (!db.select({ id: sprints.id }).from(sprints).where(isNull(sprints.endedAt)).get()) return;
+  db.insert(workItemChanges).values({ workItemId, at: now, kind, toStatus }).run();
+}
+
+/** The only place that stamps a Work Item's update and last-activity time. Also records the change for an active Sprint. */
+export function touchWorkItem(d: Db, id: number, now = Date.now(), kind = 'edit', toStatus: string | null = null): void {
+  d.db.update(workItems).set({ updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, id)).run();
+  recordChange(d, id, kind, now, toStatus);
 }
 
 export function listWorkItems(d: Db): WorkItem[] {
@@ -47,7 +54,7 @@ export function createWorkItem(d: Db, body: CreateWorkItemBody, now = Date.now()
     updatedAt: 0,
     lastActivityAt: 0,
   }).returning().get();
-  touchWorkItem(d, row.id, now);
+  touchWorkItem(d, row.id, now, 'status', body.status);
   return withJiraOne(d, db.select().from(workItems).where(eq(workItems.id, row.id)).get()!);
 }
 
@@ -55,11 +62,11 @@ export function updateWorkItem(d: Db, id: number, body: UpdateWorkItemBody, now 
   const { db } = d;
   const patch = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== undefined && k !== 'acknowledgedSkips'));
   const hasPatch = Object.keys(patch).length > 0;
-  const found = hasPatch
-    ? db.update(workItems).set(patch).where(eq(workItems.id, id)).returning({ id: workItems.id }).get()
-    : db.select({ id: workItems.id }).from(workItems).where(eq(workItems.id, id)).get();
-  if (!found) return null;
-  touchWorkItem(d, id, now);
+  const before = db.select({ status: workItems.status }).from(workItems).where(eq(workItems.id, id)).get();
+  if (!before) return null;
+  if (hasPatch) db.update(workItems).set(patch).where(eq(workItems.id, id)).run();
+  const moved = body.status !== undefined && body.status !== before.status;
+  touchWorkItem(d, id, now, moved ? 'status' : 'edit', moved ? body.status : null);
   return getWorkItem(d, id);
 }
 

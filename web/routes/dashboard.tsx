@@ -1,9 +1,22 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, SprintView } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardView, SprintView } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+
+function Section({ title, items }: { title: string; items: DashboardItem[] }) {
+  return (
+    <section aria-label={title} className="space-y-1">
+      <h2 className="font-medium">{title}</h2>
+      <ul className="space-y-1">
+        {items.map((i) => (
+          <li key={i.id} className="text-sm"><span className="font-mono">{i.key}</span> {i.title}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 const when = (ms: number) => new Date(ms).toLocaleString();
 
@@ -11,9 +24,15 @@ export function DashboardPage() {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const current = useQuery({ queryKey: ['sprints', 'current'], queryFn: () => apiGet('/api/sprints/current', CurrentSprintResponse) });
+  const live = useQuery({
+    queryKey: ['work-items', 'sprint-dashboard'],
+    queryFn: () => apiGet('/api/sprints/current/dashboard', DashboardView),
+    enabled: !!current.data?.active,
+  });
   const refresh = () => {
     setError(null);
     void qc.invalidateQueries({ queryKey: ['sprints'] });
+    void qc.invalidateQueries({ queryKey: ['work-items', 'sprint-dashboard'] });
     void qc.invalidateQueries({ queryKey: ['settings'] });
   };
   const start = useMutation({
@@ -38,9 +57,19 @@ export function DashboardPage() {
         {active && <Button variant="outline" onClick={() => end.mutate()} disabled={end.isPending}>End Sprint</Button>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {active ? (
+      {active && (
         <p role="status">Current Sprint: <strong>{active.name}</strong> <span className="text-sm text-muted-foreground">(started {when(active.startedAt)})</span></p>
-      ) : (
+      )}
+      {active && live.data && (
+        <div className="space-y-4">
+          {live.data.done.length > 0 && <Section title="Done" items={live.data.done} />}
+          {live.data.groups.map((g) => <Section key={g.status} title={g.status} items={g.items} />)}
+          {live.data.done.length === 0 && live.data.groups.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nothing has changed in this Sprint yet.</p>
+          )}
+        </div>
+      )}
+      {!active && (
         <form
           aria-label="Start Sprint"
           className="grid max-w-md gap-3 rounded-[var(--radius)] border border-border p-4"

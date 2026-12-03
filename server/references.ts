@@ -1,9 +1,11 @@
 import { asc, eq } from 'drizzle-orm';
 import type { Reference } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
+import { recordChange } from './workItems.ts';
 import { references } from './db/schema.ts';
 
 // Deliberately does not touch the Work Item's last-activity timestamp: curating References is not activity.
+// It is still a change for Sprint Review.
 
 export function listReferences({ db }: Db, workItemId: number): Reference[] {
   return db.select().from(references).where(eq(references.workItemId, workItemId)).orderBy(asc(references.id)).all();
@@ -17,9 +19,12 @@ export function addReference(d: Db, workItemId: number, input: { title: string; 
     .onConflictDoNothing()
     .returning()
     .get();
+  if (row) recordChange(d, workItemId, 'reference', now);
   return row ?? null;
 }
 
-export function deleteReference({ db }: Db, id: number): boolean {
-  return !!db.delete(references).where(eq(references.id, id)).returning().get();
+export function deleteReference(d: Db, id: number, now = Date.now()): boolean {
+  const row = d.db.delete(references).where(eq(references.id, id)).returning().get();
+  if (row) recordChange(d, row.workItemId, 'reference', now);
+  return !!row;
 }

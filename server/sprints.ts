@@ -1,7 +1,7 @@
-import { desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { Db } from './db/index.ts';
-import { sprints } from './db/schema.ts';
-import type { SprintView } from '../shared/schemas.ts';
+import { sprints, workItemChanges, workItems } from './db/schema.ts';
+import type { DashboardView, SprintView, WorkItemStatus } from '../shared/schemas.ts';
 
 const dayLabel = (ms: number) =>
   new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -46,4 +46,24 @@ export function endSprint(d: Db, now = Date.now()): SprintResult {
   if (!row) return { ok: false, code: 404, error: 'no_active_sprint', message: 'No Sprint is active' };
   const ended = d.db.update(sprints).set({ endedAt: now }).where(eq(sprints.id, row.id)).returning().get();
   return { ok: true, sprint: toView(ended) };
+}
+
+const GROUP_ORDER: WorkItemStatus[] = ['In progress', 'In review', 'Testing', 'Awaiting Deploy'];
+
+/** Live view of a Sprint: members are Work Items with a recorded change inside its window. */
+export function sprintDashboard({ db }: Db, sprint: SprintView, now = Date.now()): DashboardView {
+  const end = sprint.endedAt ?? now;
+  const changes = db.select().from(workItemChanges)
+    .where(and(gte(workItemChanges.at, sprint.startedAt), lte(workItemChanges.at, end))).all();
+  const memberIds = new Set(changes.map((c) => c.workItemId));
+  const movedToDone = new Set(changes.filter((c) => c.toStatus === 'Done').map((c) => c.workItemId));
+  const rows = db.select().from(workItems).orderBy(workItems.id).all().filter((w) => memberIds.has(w.id));
+  const item = (w: (typeof rows)[number]) => ({ id: w.id, key: w.key, title: w.title, status: w.status as WorkItemStatus });
+  return {
+    sprint,
+    done: rows.filter((w) => w.status === 'Done' && movedToDone.has(w.id)).map(item),
+    groups: GROUP_ORDER
+      .map((status) => ({ status, items: rows.filter((w) => w.status === status).map(item) }))
+      .filter((g) => g.items.length > 0),
+  };
 }

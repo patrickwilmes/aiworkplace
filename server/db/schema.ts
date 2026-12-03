@@ -158,3 +158,13 @@ export const sprints = sqliteTable('sprints', {
   startedAt: integer('started_at').notNull(),
   endedAt: integer('ended_at'),
 });
+
+/** A timestamped change to a Work Item, written only while a Sprint is active. */
+export const workItemChanges = sqliteTable('work_item_changes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
+  at: integer('at').notNull(),
+  kind: text('kind').notNull(),
+  /** Set for status changes only. */
+  toStatus: text('to_status'),
+});

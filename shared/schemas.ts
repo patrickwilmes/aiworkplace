@@ -912,3 +912,20 @@ export const CurrentSprintResponse = z.object({
 export type CurrentSprintResponse = z.infer<typeof CurrentSprintResponse>;
 
 export const StartSprintBody = z.object({ name: z.string().trim().max(120).optional() });
+
+export const DashboardItem = z.object({
+  id: z.number(),
+  key: z.string(),
+  title: z.string(),
+  status: WorkItemStatus,
+});
+export type DashboardItem = z.infer<typeof DashboardItem>;
+
+export const DashboardView = z.object({
+  sprint: SprintView,
+  /** Work Items that moved to Done during the Sprint. */
+  done: z.array(DashboardItem),
+  /** The remaining members by current Status, in demo order. */
+  groups: z.array(z.object({ status: WorkItemStatus, items: z.array(DashboardItem) })),
+});
+export type DashboardView = z.infer<typeof DashboardView>;
