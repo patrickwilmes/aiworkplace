@@ -478,6 +478,20 @@ test('creates a Queue from pasted entries', async ({ page }) => {
   await expect(page.getByRole('row').or(page.getByRole('listitem')).filter({ hasText: 'Sprint batch' })).toContainText('0 of 2 Done');
 });
 
+test('defers and removes Queue items without confirmation', async ({ page }) => {
+  await page.goto('/queues');
+  await page.getByRole('button', { name: 'New Queue' }).click();
+  const form = page.getByRole('form', { name: 'New Queue' });
+  await form.getByLabel('Entries').fill('QD-1 | Defer me\nQD-2 | Stay put\nQD-3 | Remove me');
+  await form.getByRole('button', { name: 'Create Queue' }).click();
+  const items = page.getByRole('listitem');
+  await items.filter({ hasText: 'QD-1' }).getByRole('button', { name: 'Defer to end' }).click();
+  await expect(items.last()).toContainText('QD-1');
+  await expect(items.last()).toContainText('Deferred');
+  await items.filter({ hasText: 'QD-3' }).getByRole('button', { name: 'Remove from Queue' }).click();
+  await expect(items.filter({ hasText: 'QD-3' })).toHaveCount(0);
+});
+
 test('opens an empty Queue when every line is rejected', async ({ page }) => {
   await page.goto('/queues');
   await page.getByRole('button', { name: 'New Queue' }).click();
