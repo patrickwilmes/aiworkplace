@@ -91,3 +91,81 @@ describe('starting and ending a Sprint', () => {
     expect(await current(app)).toEqual({ enabled: true, active: null, hasSprints: false });
   });
 });
+
+describe('live Dashboard', () => {
+  const mk = async (app: App, key: string, status = 'Inbox') =>
+    (await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key, title: `T ${key}`, status } })).json();
+  const patch = (app: App, id: number, payload: Record<string, unknown>) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload });
+  const dash = async (app: App) => (await app.inject({ method: 'GET', url: '/api/sprints/current/dashboard', headers: HOST })).json();
+  const keys = (items: Array<{ key: string }>) => items.map((i) => i.key);
+
+  it('has no Dashboard without an active Sprint', async () => {
+    const app = await boot();
+    expect((await app.inject({ method: 'GET', url: '/api/sprints/current/dashboard', headers: HOST })).statusCode).toBe(404);
+  });
+
+  it('records changes made during the Sprint only, and groups members', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const before = await mk(app, 'BEFORE', 'In progress');
+    const untouched = await mk(app, 'UNTOUCHED', 'In progress');
+    await patch(app, before.id, { title: 'edited outside a Sprint' });
+    await start(app);
+    expect(keys((await dash(app)).groups.flatMap((g: { items: [] }) => g.items))).toEqual([]);
+    await patch(app, before.id, { notesMd: 'now in a Sprint' });
+    const review = await mk(app, 'REV', 'In review');
+    const test = await mk(app, 'TST', 'Testing');
+    const done = await mk(app, 'DONE', 'In progress');
+    await patch(app, done.id, { status: 'In review' });
+    await patch(app, done.id, { status: 'Testing' });
+    await patch(app, done.id, { status: 'Done' });
+    const d = await dash(app);
+    expect(keys(d.done)).toEqual(['DONE']);
+    expect(d.groups.map((g: { status: string; items: Array<{ key: string }> }) => [g.status, keys(g.items)])).toEqual([
+      ['In progress', ['BEFORE']],
+      ['In review', ['REV']],
+      ['Testing', ['TST']],
+    ]);
+    expect(JSON.stringify(d)).not.toContain(untouched.key);
+    expect(review.id).toBeDefined();
+    expect(test.id).toBeDefined();
+  });
+
+  it('excludes Inbox, Specifying and Ready', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    await start(app);
+    await mk(app, 'A', 'Inbox');
+    await mk(app, 'B', 'Specifying');
+    await mk(app, 'C', 'Ready');
+    const d = await dash(app);
+    expect(d.done).toEqual([]);
+    expect(d.groups).toEqual([]);
+  });
+
+  it('hides a Work Item that was Done before Start, and shows a reopened one under its Status', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const old = await mk(app, 'OLD', 'Done');
+    const reopened = await mk(app, 'REOPEN', 'Done');
+    await start(app);
+    await patch(app, old.id, { notesMd: 'stray edit' });
+    await patch(app, reopened.id, { status: 'In progress' });
+    const d = await dash(app);
+    expect(d.done).toEqual([]);
+    expect(d.groups.map((g: { status: string; items: Array<{ key: string }> }) => [g.status, keys(g.items)])).toEqual([['In progress', ['REOPEN']]]);
+  });
+
+  it('counts to-dos, Checklist Items and References as changes', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const a = await mk(app, 'TODO', 'In progress');
+    const b = await mk(app, 'REF', 'In progress');
+    await start(app);
+    await app.inject({ method: 'POST', url: `/api/work-items/${a.id}/todos`, headers: HOST, payload: { text: 'x' } });
+    await app.inject({ method: 'POST', url: `/api/work-items/${b.id}/references`, headers: HOST, payload: { title: 'Doc', url: 'https://example.com/doc' } });
+    const d = await dash(app);
+    expect(keys(d.groups[0].items).sort()).toEqual(['REF', 'TODO']);
+  });
+});

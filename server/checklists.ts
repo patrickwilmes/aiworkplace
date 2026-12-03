@@ -1,6 +1,7 @@
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { effectiveStatuses, type ChecklistSection, type ChecklistTemplateBody, type Settings, type WorkItemStatus } from '../shared/schemas.ts';
+import { recordChange } from './workItems.ts';
 import type { Db } from './db/index.ts';
 import { checklistTicks, skipAcknowledgements } from './db/schema.ts';
 
@@ -50,6 +51,7 @@ export function setTick(d: Db, workItemId: number, current: WorkItemStatus, sett
   if (section.state === 'future') return 'locked';
   if (value) d.db.insert(checklistTicks).values({ workItemId, itemId, tickedAt: now }).onConflictDoNothing().run();
   else d.db.delete(checklistTicks).where(and(eq(checklistTicks.workItemId, workItemId), eq(checklistTicks.itemId, itemId))).run();
+  recordChange(d, workItemId, 'checklist', now);
   return 'ok';
 }
 

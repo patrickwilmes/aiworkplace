@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { StartSprintBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
-import { activeSprint, endSprint, hasSprints, startSprint } from '../sprints.ts';
+import { activeSprint, endSprint, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
 
 export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/sprints/current', async () => ({
@@ -10,6 +10,12 @@ export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): voi
     active: activeSprint(ctx.db),
     hasSprints: hasSprints(ctx.db),
   }));
+
+  app.get('/api/sprints/current/dashboard', async (_req, reply) => {
+    const active = activeSprint(ctx.db);
+    if (!active) return reply.code(404).send({ error: 'no_active_sprint', message: 'No Sprint is active' });
+    return sprintDashboard(ctx.db, active);
+  });
 
   app.post('/api/sprints', async (req, reply) => {
     const parsed = StartSprintBody.safeParse(req.body ?? {});
