@@ -1015,3 +1015,24 @@ export const DashboardResponse = z.object({
   view: DashboardView.nullable(),
 });
 export type DashboardResponse = z.infer<typeof DashboardResponse>;
+
+// ---------- Daily Agenda ----------
+
+export const StoredAgenda = z.object({
+  text: z.string(),
+  generatedAt: z.number(),
+  windowStart: z.number(),
+  model: z.string(),
+});
+export type StoredAgenda = z.infer<typeof StoredAgenda>;
+
+export const AgendaResponse = z.object({ enabled: z.literal(true), agenda: StoredAgenda.nullable() });
+export type AgendaResponse = z.infer<typeof AgendaResponse>;
+
+export const GenerateAgendaBody = z.object({ model: z.string().min(1).optional() });
+
+export const GenerateAgendaResult = z.union([
+  z.object({ state: z.literal('generated'), agenda: StoredAgenda }),
+  z.object({ state: z.literal('nothing_changed') }),
+]);
+export type GenerateAgendaResult = z.infer<typeof GenerateAgendaResult>;
