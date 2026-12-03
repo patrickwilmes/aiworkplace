@@ -140,6 +140,7 @@ export function SettingsPage() {
       pollIntervalMinutes: Number(f.get('pollIntervalMinutes')),
       awaitingDeployEnabled: f.get('awaitingDeployEnabled') === 'on',
       sprintReviewEnabled: f.get('sprintReviewEnabled') === 'on',
+      dailyAgendaEnabled: f.get('dailyAgendaEnabled') === 'on',
       ollamaHost: String(f.get('ollamaHost')).trim(),
       ollamaModel: String(f.get('ollamaModel')).trim(),
     });
@@ -193,6 +194,10 @@ export function SettingsPage() {
         <label className="flex items-center gap-2 text-sm">
           <input name="sprintReviewEnabled" type="checkbox" defaultChecked={data.sprintReviewEnabled} />
           Sprint Review: adds a Dashboard and replaces manual Archive
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input name="dailyAgendaEnabled" type="checkbox" defaultChecked={data.dailyAgendaEnabled} />
+          Daily Agenda: adds a page that summarises the last 24 hours of work
         </label>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={save.isPending}>Save settings</Button>

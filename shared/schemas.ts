@@ -58,6 +58,8 @@ export const Settings = z.object({
   awaitingDeployEnabled: z.boolean(),
   /** Opt-in Sprint Review mode: adds the Dashboard. Cannot be switched off while a Sprint is active. */
   sprintReviewEnabled: z.boolean().default(false),
+  /** Opt-in Daily Agenda: adds a menu item and page. Independent of Sprint Review. */
+  dailyAgendaEnabled: z.boolean().default(false),
   /** Local Ollama used to describe what was done in a Sprint. No cloud model is ever used (ADR 0006). */
   ollamaHost: z.string().min(1).default('localhost:11434'),
   ollamaModel: z.string().min(1).default('llama3.2'),
