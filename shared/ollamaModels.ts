@@ -22,6 +22,6 @@ export interface FinishedPullResult {
 }
 
 /** Whether a finished pull result still needs a toast: only when its id has not been toasted yet. */
-export function needsToast(finished: FinishedPullResult | null | undefined, toasted: ReadonlySet<string>): finished is FinishedPullResult {
+export function needsToast<T extends { id: string }>(finished: T | null | undefined, toasted: ReadonlySet<string>): finished is T {
   return !!finished && !toasted.has(finished.id);
 }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { SseEvent } from '@shared/schemas';
+import { AgendaStatus, FinishedAgenda, SseEvent } from '@shared/schemas';
 import { needsToast, type FinishedPullResult } from '@shared/ollamaModels';
 import { z } from 'zod';
 import { apiGet } from './api';
@@ -8,6 +8,7 @@ import { useToast } from '@/components/toasts';
 
 const FinishedPull = z.object({ id: z.string(), model: z.string(), ok: z.boolean(), error: z.string().optional() });
 const PullStatus = z.object({ finished: FinishedPull.nullable() });
+const AGENDA_STATUS_URL = '/api/daily-agenda/status';
 
 /**
  * Subscribes to server change notifications and invalidates cached queries. The connection is
@@ -25,12 +26,24 @@ export function useLiveUpdates() {
       if (r.ok) toast('success', `Model ${r.model} is ready`);
       else toast('error', `Installing ${r.model} failed: ${r.error ?? 'unknown error'}`);
     };
+    const announceAgenda = (r: FinishedAgenda) => {
+      toasted.add(r.id);
+      if (r.ok) toast('success', 'Daily Agenda is ready');
+      else toast('error', `Daily Agenda failed: ${r.error ?? 'unknown error'}`);
+    };
     const checkMissed = async (firstLoad = false) => {
       const status = await apiGet('/api/ollama/pull', PullStatus).catch(() => null);
       const finished = status?.finished;
-      if (!needsToast(finished, toasted)) return;
-      if (firstLoad) toasted.add(finished.id);
-      else announce(finished);
+      if (needsToast(finished, toasted)) {
+        if (firstLoad) toasted.add(finished.id);
+        else announce(finished);
+      }
+      const agenda = await apiGet(AGENDA_STATUS_URL, AgendaStatus).catch(() => null);
+      const agendaDone = agenda?.finished;
+      if (needsToast(agendaDone, toasted)) {
+        if (firstLoad) toasted.add(agendaDone.id);
+        else announceAgenda(agendaDone);
+      }
     };
     let es: EventSource | null = null;
     const open = () => {
@@ -42,6 +55,10 @@ export function useLiveUpdates() {
         if (parsed.data.type === 'ollama-pull-finished') {
           const r = FinishedPull.safeParse(parsed.data.data);
           if (r.success && needsToast(r.data, toasted)) announce(r.data);
+        }
+        if (parsed.data.type === 'daily-agenda-finished') {
+          const r = FinishedAgenda.safeParse(parsed.data.data);
+          if (r.success && needsToast(r.data, toasted)) announceAgenda(r.data);
         }
         void qc.invalidateQueries();
       };
