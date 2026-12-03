@@ -170,6 +170,78 @@ describe('live Dashboard', () => {
   });
 });
 
+describe('Explicit Members', () => {
+  const mk = async (app: App, key: string, status = 'Inbox') =>
+    (await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key, title: `T ${key}`, status } })).json();
+  const add = (app: App, id: number) =>
+    app.inject({ method: 'PUT', url: `/api/sprints/current/members/${id}`, headers: HOST });
+  const remove = (app: App, id: number) =>
+    app.inject({ method: 'DELETE', url: `/api/sprints/current/members/${id}`, headers: HOST });
+  const dash = async (app: App) => (await app.inject({ method: 'GET', url: '/api/sprints/current/dashboard', headers: HOST })).json();
+  const all = (d: { done: Array<{ key: string }>; groups: Array<{ items: Array<{ key: string }> }> }) =>
+    [...d.done, ...d.groups.flatMap((g) => g.items)].map((i) => i.key);
+
+  it('rejects add and remove when no Sprint is active', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const w = await mk(app, 'A', 'In progress');
+    const res = await add(app, w.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('no_active_sprint');
+    expect((await remove(app, w.id)).statusCode).toBe(409);
+  });
+
+  it('shows an Explicit Member with no other change, and removes it again', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const w = await mk(app, 'A', 'In progress');
+    await start(app);
+    expect(all(await dash(app))).toEqual([]);
+    expect((await add(app, w.id)).statusCode).toBe(204);
+    expect((await add(app, w.id)).statusCode).toBe(204);
+    const d = await dash(app);
+    expect(all(d)).toEqual(['A']);
+    expect(d.groups[0].items[0].explicit).toBe(true);
+    expect((await remove(app, w.id)).statusCode).toBe(204);
+    expect(all(await dash(app))).toEqual([]);
+  });
+
+  it('rejects Archived and unknown Work Items', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const w = await mk(app, 'A', 'Done');
+    const plan = (await app.inject({ method: 'GET', url: `/api/work-items/${w.id}/archive-plan`, headers: HOST })).json();
+    const archived = await app.inject({ method: 'POST', url: `/api/work-items/${w.id}/archive`, headers: HOST, payload: { confirm: true, planHash: plan.planHash } });
+    expect(archived.statusCode).toBe(200);
+    await start(app);
+    const res = await add(app, w.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('archived');
+    expect((await add(app, 9999)).statusCode).toBe(404);
+  });
+
+  it('shows an Explicit Member that was Done before Start in the Done section', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const w = await mk(app, 'OLD', 'Done');
+    await start(app);
+    expect(all(await dash(app))).toEqual([]);
+    await add(app, w.id);
+    expect((await dash(app)).done.map((i: { key: string }) => i.key)).toEqual(['OLD']);
+  });
+
+  it('does not carry over to the next Sprint', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const w = await mk(app, 'A', 'In progress');
+    await start(app);
+    await add(app, w.id);
+    await end(app);
+    await start(app);
+    expect(all(await dash(app))).toEqual([]);
+  });
+});
+
 describe('commits on linked branches', () => {
   const commitAt = async (cwd: string, iso: string, msg: string) => {
     const r = await runner.run('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', msg], {

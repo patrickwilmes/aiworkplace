@@ -1,17 +1,21 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, DashboardView, SprintView } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardView, SprintView, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 
-function Section({ title, items }: { title: string; items: DashboardItem[] }) {
+function Section({ title, items, onRemove }: { title: string; items: DashboardItem[]; onRemove?: (id: number) => void }) {
   return (
     <section aria-label={title} className="space-y-1">
       <h2 className="font-medium">{title}</h2>
       <ul className="space-y-1">
         {items.map((i) => (
-          <li key={i.id} className="text-sm"><span className="font-mono">{i.key}</span> {i.title}</li>
+          <li key={i.id} className="text-sm"><span className="font-mono">{i.key}</span> {i.title}
+            {i.explicit && onRemove && (
+              <Button variant="outline" className="ml-2" aria-label={`Remove ${i.key} from Sprint`} onClick={() => onRemove(i.id)}>Remove</Button>
+            )}
+          </li>
         ))}
       </ul>
     </section>
@@ -35,6 +39,21 @@ export function DashboardPage() {
     void qc.invalidateQueries({ queryKey: ['work-items', 'sprint-dashboard'] });
     void qc.invalidateQueries({ queryKey: ['settings'] });
   };
+  const all = useQuery({
+    queryKey: ['work-items'],
+    queryFn: () => apiGet('/api/work-items', WorkItemList),
+    enabled: !!current.data?.active,
+  });
+  const addMember = useMutation({
+    mutationFn: (id: number) => apiSend('PUT', `/api/sprints/current/members/${id}`, undefined),
+    onSuccess: refresh,
+    onError: (e) => setError(e.message),
+  });
+  const removeMember = useMutation({
+    mutationFn: (id: number) => apiSend('DELETE', `/api/sprints/current/members/${id}`, undefined),
+    onSuccess: refresh,
+    onError: (e) => setError(e.message),
+  });
   const start = useMutation({
     mutationFn: (name: string) => apiSend('POST', '/api/sprints', name ? { name } : {}, SprintView),
     onSuccess: refresh,
@@ -60,10 +79,29 @@ export function DashboardPage() {
       {active && (
         <p role="status">Current Sprint: <strong>{active.name}</strong> <span className="text-sm text-muted-foreground">(started {when(active.startedAt)})</span></p>
       )}
+      {active && (
+        <form
+          aria-label="Add Work Item"
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const id = Number(new FormData(e.currentTarget).get('workItem'));
+            if (id) addMember.mutate(id);
+          }}
+        >
+          <select name="workItem" aria-label="Work Item to add" className="rounded-[var(--radius)] border border-border bg-background px-2 py-1 text-sm" defaultValue="">
+            <option value="" disabled>Add Work Item…</option>
+            {(all.data ?? []).filter((w) => w.status !== 'Archived').map((w) => (
+              <option key={w.id} value={w.id}>{w.key} {w.title}</option>
+            ))}
+          </select>
+          <Button type="submit" variant="outline" disabled={addMember.isPending}>Add Work Item</Button>
+        </form>
+      )}
       {active && live.data && (
         <div className="space-y-4">
-          {live.data.done.length > 0 && <Section title="Done" items={live.data.done} />}
-          {live.data.groups.map((g) => <Section key={g.status} title={g.status} items={g.items} />)}
+          {live.data.done.length > 0 && <Section title="Done" items={live.data.done} onRemove={(id) => removeMember.mutate(id)} />}
+          {live.data.groups.map((g) => <Section key={g.status} title={g.status} items={g.items} onRemove={(id) => removeMember.mutate(id)} />)}
           {live.data.done.length === 0 && live.data.groups.length === 0 && (
             <p className="text-sm text-muted-foreground">Nothing has changed in this Sprint yet.</p>
           )}
