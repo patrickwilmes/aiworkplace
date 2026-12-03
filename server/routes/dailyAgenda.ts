@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { GenerateAgendaBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
-import { AgendaError, agendaStatus, getAgenda, startAgenda } from '../dailyAgenda.ts';
+import { AgendaError, agendaStatus, getAgenda, notGeneratedKeys, retryAgendaItem, startAgenda } from '../dailyAgenda.ts';
 
 export function registerDailyAgendaRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.addHook('preHandler', async (req, reply) => {
@@ -11,7 +11,20 @@ export function registerDailyAgendaRoutes(app: FastifyInstance, ctx: AppContext)
     }
   });
 
-  app.get('/api/daily-agenda', async () => ({ enabled: true, agenda: getAgenda(ctx) }));
+  app.get('/api/daily-agenda', async () => {
+    const agenda = getAgenda(ctx);
+    return { enabled: true, agenda, notGenerated: notGeneratedKeys(agenda?.text ?? '') };
+  });
+
+  app.post<{ Params: { key: string } }>('/api/daily-agenda/items/:key/retry', async (req, reply) => {
+    try {
+      await retryAgendaItem(ctx, req.params.key);
+      return { ok: true };
+    } catch (e) {
+      if (e instanceof AgendaError) return reply.code(e.status).send({ error: e.code, message: e.message });
+      throw e;
+    }
+  });
 
   app.get('/api/daily-agenda/status', async () => agendaStatus(ctx));
 

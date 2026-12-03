@@ -25,6 +25,10 @@ export function DailyAgendaPage() {
     if (wasRunning.current && !running) qc.invalidateQueries({ queryKey: ['daily-agenda'] });
     wasRunning.current = running;
   }, [running, qc]);
+  const retryItem = useMutation({
+    mutationFn: (key: string) => apiSend('POST', `/api/daily-agenda/items/${encodeURIComponent(key)}/retry`, {}),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['daily-agenda'] }),
+  });
   const generate = useMutation({
     mutationFn: () => apiSend('POST', '/api/daily-agenda/generate', {}, GenerateAgendaResult),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['daily-agenda-status'] }),
@@ -62,6 +66,7 @@ export function DailyAgendaPage() {
           <Button type="button" variant="outline" onClick={() => generate.mutate()}>Retry</Button>
         </p>
       )}
+      {retryItem.isError && <p role="alert" className="text-sm text-destructive">{retryItem.error.message}</p>}
       {generate.data?.state === 'nothing_changed' && (
         <p role="status" className="text-sm text-muted-foreground">Nothing changed in the last 24 hours.</p>
       )}
@@ -72,6 +77,12 @@ export function DailyAgendaPage() {
             <span>Generated {new Date(agenda.generatedAt).toLocaleString()} with {agenda.model}</span>
             <Button type="button" variant="outline" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
           </div>
+          {(stored.data?.notGenerated ?? []).map((key) => (
+            <p key={key} className="flex items-center gap-2 text-sm text-destructive">
+              {key} was not generated.
+              <Button type="button" variant="outline" disabled={retryItem.isPending} onClick={() => retryItem.mutate(key)}>Retry {key}</Button>
+            </p>
+          ))}
           <pre className="whitespace-pre-wrap rounded border p-3 text-sm font-sans">{agenda.text}</pre>
         </section>
       )}

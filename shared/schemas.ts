@@ -1026,7 +1026,7 @@ export const StoredAgenda = z.object({
 });
 export type StoredAgenda = z.infer<typeof StoredAgenda>;
 
-export const AgendaResponse = z.object({ enabled: z.literal(true), agenda: StoredAgenda.nullable() });
+export const AgendaResponse = z.object({ enabled: z.literal(true), agenda: StoredAgenda.nullable(), notGenerated: z.array(z.string()) });
 export type AgendaResponse = z.infer<typeof AgendaResponse>;
 
 export const GenerateAgendaBody = z.object({ model: z.string().min(1).optional() });

@@ -9,6 +9,9 @@ export interface OllamaClient {
   generate(req: OllamaRequest): Promise<string>;
 }
 
+/** The Ollama host could not be reached at all (as opposed to a model call that failed). */
+export class OllamaUnreachableError extends Error {}
+
 const TIMEOUT_MS = 120_000;
 
 /** Talks to a local Ollama over HTTP. Only ever the configured host: there is no cloud fallback (ADR 0006). */
@@ -21,6 +24,9 @@ export function createOllamaClient(): OllamaClient {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ model, prompt, stream: false }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
+      }).catch((e: unknown) => {
+        if (e instanceof Error && e.name === 'TimeoutError') throw e;
+        throw new OllamaUnreachableError(e instanceof Error ? e.message : 'Ollama is unreachable');
       });
       if (!res.ok) throw new Error(`Ollama answered ${res.status}`);
       const body = (await res.json()) as { response?: unknown };
