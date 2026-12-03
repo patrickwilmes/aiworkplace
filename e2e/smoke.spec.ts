@@ -557,8 +557,8 @@ test('opens an empty Queue when every line is rejected', async ({ page }) => {
 
 test('starts and ends a Sprint from the Dashboard', async ({ page }) => {
   await page.goto('/settings');
-  const nav_ = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav_.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
+  const mainNav = page.getByRole('navigation', { name: 'Main' });
+  await expect(mainNav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
   await page.getByLabel(/Sprint Review/).check();
   await page.getByRole('button', { name: 'Save settings' }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
@@ -582,7 +582,7 @@ test('starts and ends a Sprint from the Dashboard', async ({ page }) => {
   await page.getByLabel(/Sprint Review/).uncheck();
   await page.getByRole('button', { name: 'Save settings' }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
-  await expect(nav_.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
+  await expect(mainNav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
 });
 
 test('says so when the server goes away', async ({ page }) => {
