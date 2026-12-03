@@ -808,3 +808,11 @@ export const WorkItemProgress = z.object({
 });
 export type WorkItemProgress = z.infer<typeof WorkItemProgress>;
 export const WorkItemProgressList = z.array(WorkItemProgress);
+
+// ---------- Queues ----------
+
+export const CreateQueueBody = z.object({
+  name: z.string().trim().max(120).optional(),
+  entries: z.string().max(100_000),
+});
+export type CreateQueueBody = z.infer<typeof CreateQueueBody>;

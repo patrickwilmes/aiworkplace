@@ -1,0 +1,94 @@
+import { eq, sql } from 'drizzle-orm';
+import type { Db } from './db/index.ts';
+import { appMeta, queueItems, queues, workItems } from './db/schema.ts';
+import { createWorkItem } from './workItems.ts';
+import { CreateWorkItemBody } from '../shared/schemas.ts';
+
+const COUNTER_KEY = 'queue_key_counter';
+const SEPARATOR = ' | ';
+
+export interface RejectedLine {
+  line: number;
+  text: string;
+  message: string;
+}
+
+export interface QueueItemView {
+  id: number;
+  key: string;
+  title: string;
+  status: string;
+  position: number;
+}
+
+export interface QueueView {
+  id: number;
+  name: string;
+  createdAt: number;
+  items: QueueItemView[];
+}
+
+/** Next number of the global generated-key counter. Numbers are never handed out twice. */
+function nextCounter({ db }: Db): number {
+  const row = db.select().from(appMeta).where(eq(appMeta.key, COUNTER_KEY)).get();
+  const n = (row ? Number(row.value) : 0) + 1;
+  db.insert(appMeta).values({ key: COUNTER_KEY, value: String(n), updatedAt: Date.now() })
+    .onConflictDoUpdate({ target: appMeta.key, set: { value: String(n), updatedAt: Date.now() } }).run();
+  return n;
+}
+
+const keyTaken = ({ db }: Db, key: string) =>
+  !!db.select({ id: workItems.id }).from(workItems).where(sql`lower(${workItems.key}) = lower(${key})`).get();
+
+function generateKey(d: Db): string {
+  for (;;) {
+    const key = `Q-${nextCounter(d)}`;
+    if (!keyTaken(d, key)) return key;
+  }
+}
+
+function parseLine(text: string): { key: string | null; title: string } {
+  const i = text.indexOf(SEPARATOR);
+  if (i < 0) return { key: null, title: text.trim() };
+  return { key: text.slice(0, i).trim(), title: text.slice(i + SEPARATOR.length).trim() };
+}
+
+export function queueView(d: Db, id: number): QueueView | null {
+  const q = d.db.select().from(queues).where(eq(queues.id, id)).get();
+  if (!q) return null;
+  const items = d.db.select({
+    id: workItems.id, key: workItems.key, title: workItems.title, status: workItems.status, position: queueItems.position,
+  }).from(queueItems).innerJoin(workItems, eq(workItems.id, queueItems.workItemId))
+    .where(eq(queueItems.queueId, id)).orderBy(queueItems.position).all();
+  return { ...q, items };
+}
+
+export function listQueues(d: Db): QueueView[] {
+  return d.db.select({ id: queues.id }).from(queues).orderBy(queues.id).all().map((q) => queueView(d, q.id)!);
+}
+
+export function createQueue(d: Db, name: string | undefined, entries: string, now = Date.now()): { queue: QueueView; rejected: RejectedLine[] } {
+  const rejected: RejectedLine[] = [];
+  const queue = d.sqlite.transaction(() => {
+    const row = d.db.insert(queues).values({
+      name: name || `Queue ${new Date(now).toISOString().slice(0, 10)}`,
+      createdAt: now,
+    }).returning().get();
+    let position = 0;
+    entries.split(/\r?\n/).forEach((raw, idx) => {
+      if (!raw.trim()) return;
+      const { key: supplied, title } = parseLine(raw);
+      const reject = (message: string) => rejected.push({ line: idx + 1, text: raw, message });
+      if (supplied !== null) {
+        const parsed = CreateWorkItemBody.safeParse({ key: supplied, title });
+        if (!parsed.success) return reject('Invalid key or title');
+        if (keyTaken(d, supplied)) return reject(`A Work Item with key "${supplied}" already exists`);
+      } else if (!title) return reject('Title is required');
+      const key = supplied ?? generateKey(d);
+      const item = createWorkItem(d, { key, title: title.slice(0, 300), status: 'Inbox', jiraKey: null, acknowledgedSkips: [] }, now);
+      d.db.insert(queueItems).values({ workItemId: item.id, queueId: row.id, position: position++ }).run();
+    });
+    return row;
+  })();
+  return { queue: queueView(d, queue.id)!, rejected };
+}

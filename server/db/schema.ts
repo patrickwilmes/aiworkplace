@@ -132,3 +132,17 @@ export const skipAcknowledgements = sqliteTable(
   },
   (t) => [uniqueIndex('skip_acknowledgements_pk').on(t.workItemId, t.status)],
 );
+
+/** An ordered, named list of Work Items the user works through in order. */
+export const queues = sqliteTable('queues', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+/** A Work Item's place in a Queue. A Work Item is in at most one Queue. */
+export const queueItems = sqliteTable('queue_items', {
+  workItemId: integer('work_item_id').primaryKey().references(() => workItems.id, { onDelete: 'cascade' }),
+  queueId: integer('queue_id').notNull().references(() => queues.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull(),
+});

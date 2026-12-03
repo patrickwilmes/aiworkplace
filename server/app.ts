@@ -28,6 +28,7 @@ import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
 import { blockedBody, decideTransition, needsAcknowledgementBody } from './transitions.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
+import { registerQueueRoutes } from './routes/queues.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
 import { checkSetup } from './setup.ts';
@@ -564,6 +565,7 @@ export async function buildApp(opts: AppOptions) {
   registerWorktreeRoutes(app, ctx);
   registerChangesRoutes(app, ctx);
   registerArchiveRoutes(app, ctx);
+  registerQueueRoutes(app, ctx);
   app.get('/api/attention', async () => computeAttention(ctx));
   // Suggestions only: nothing here ever changes a Work Item's status.
   app.get('/api/work-items/:id/derived', async (req, reply) => {
