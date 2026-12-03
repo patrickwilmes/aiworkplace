@@ -52,7 +52,7 @@ async function windowCommits(ctx: AppContext, workItemId: number, windowStart: n
   };
 }
 
-/** Work Items (Archived included) with a change log entry, an update time or an own commit inside the window, newest change first. */
+/** A Work Item's last change and commits inside the window, or null when nothing happened to it. */
 async function changedItem(ctx: AppContext, item: typeof workItems.$inferSelect, windowStart: number, now: number): Promise<Changed | null> {
   const last = ctx.db.db.select({ m: sql<number | null>`max(${workItemChanges.at})` }).from(workItemChanges)
     .where(and(eq(workItemChanges.workItemId, item.id), gte(workItemChanges.at, windowStart))).get()?.m ?? 0;
@@ -62,6 +62,7 @@ async function changedItem(ctx: AppContext, item: typeof workItems.$inferSelect,
   return { item, lastChange, commits: input.messages.length ? input : NO_COMMITS };
 }
 
+/** Work Items (Archived included) with a change log entry, an update time or an own commit inside the window, newest change first. */
 async function changedItems(ctx: AppContext, windowStart: number, now: number): Promise<Changed[]> {
   const out: Changed[] = [];
   for (const item of ctx.db.db.select().from(workItems).all()) {
