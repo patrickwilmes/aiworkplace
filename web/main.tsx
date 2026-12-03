@@ -2,16 +2,17 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  Link, Outlet, RouterProvider, createRootRoute, createRoute, createRouter,
+  Link, Outlet, useLocation, RouterProvider, createRootRoute, createRoute, createRouter,
 } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { HealthResponse } from '@shared/schemas';
+import { HealthResponse, type CreateQueueResponse } from '@shared/schemas';
 import { apiGet } from './lib/api';
 import { FeedbackBubble } from './components/feedback';
 import { ThemeToggle } from './components/theme-toggle';
 import { useKeyboardShortcuts } from './lib/shortcuts';
 import { useLiveUpdates } from './lib/live';
 import { InboxPage } from './routes/inbox';
+import { QueueDetailPage, QueuesPage } from './routes/queues';
 import { RepositoriesPage } from './routes/repositories';
 import { SettingsPage } from './routes/settings';
 import { SetupPage } from './routes/setup';
@@ -47,6 +48,7 @@ function Root() {
           <span className="mr-3 font-semibold">AI Workplace</span>
           <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }} activeOptions={{ exact: true }}>Work Items</Link>
           <Link to="/inbox" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Inbox</Link>
+          <Link to="/queues" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Queues</Link>
           <Link to="/repositories" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Repositories</Link>
           <Link to="/settings" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Settings</Link>
           <Link to="/setup" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Setup</Link>
@@ -96,6 +98,16 @@ const detailRoute = createRoute({
   },
 });
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: InboxPage });
+const queuesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/queues', component: QueuesPage });
+const queueDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/queues/$id',
+  component: function QueueDetail() {
+    const { id } = queueDetailRoute.useParams();
+    const rejected = (useLocation().state as { rejected?: CreateQueueResponse['rejected'] }).rejected ?? [];
+    return <QueueDetailPage key={id} id={id} rejected={rejected} />;
+  },
+});
 const reposRoute = createRoute({ getParentRoute: () => rootRoute, path: '/repositories', component: RepositoriesPage });
 const worktreeRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -110,7 +122,7 @@ const worktreeRoute = createRoute({
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, inboxRoute, reposRoute, settingsRoute, setupRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, inboxRoute, queuesRoute, queueDetailRoute, reposRoute, settingsRoute, setupRoute]),
   defaultErrorComponent: RouteError,
   defaultNotFoundComponent: NotFound,
   defaultPendingComponent: Pending,

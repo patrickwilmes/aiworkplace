@@ -449,6 +449,46 @@ test('searches for a remote-only branch and creates a worktree from it', async (
   expect(fs.existsSync(path.join(projects, '.worktrees', 'app', 'E2E-2-remote-branch', '.git'))).toBe(true);
 });
 
+test('creates a Queue from pasted entries', async ({ page }) => {
+  await page.goto('/');
+  await nav(page, 'Queues');
+  await expect(page.getByRole('heading', { name: 'Queues', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New Queue' }).click();
+  const form = page.getByRole('form', { name: 'New Queue' });
+  const submit = form.getByRole('button', { name: 'Create Queue' });
+  await expect(submit).toBeDisabled();
+  await form.getByLabel('Name (optional)').fill('Sprint batch');
+  // E2E-1 already exists, so only that line is rejected
+  await form.getByLabel('Entries').fill('QU-1 | First queued\nE2E-1 | Clash\nBare title item');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect(page.getByRole('heading', { name: 'Sprint batch' })).toBeVisible();
+  const banner = page.getByRole('alert');
+  await expect(banner).toContainText('Line 2');
+  await expect(banner).toContainText('already exists');
+  const items = page.getByRole('listitem');
+  await expect(items.filter({ hasText: 'QU-1' })).toContainText('First queued');
+  await expect(items.filter({ hasText: 'Bare title item' })).toContainText(/Q-\d+/);
+  await expect(items.filter({ hasText: 'QU-1' })).toContainText('Inbox');
+  await banner.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(banner).toBeHidden();
+
+  await nav(page, 'Queues');
+  await expect(page.getByRole('row').or(page.getByRole('listitem')).filter({ hasText: 'Sprint batch' })).toContainText('0 of 2 Done');
+});
+
+test('opens an empty Queue when every line is rejected', async ({ page }) => {
+  await page.goto('/queues');
+  await page.getByRole('button', { name: 'New Queue' }).click();
+  const form = page.getByRole('form', { name: 'New Queue' });
+  await form.getByLabel('Entries').fill('E2E-1 | Clash');
+  await form.getByRole('button', { name: 'Create Queue' }).click();
+  await expect(page.getByRole('heading', { name: /^Queue \d{4}-\d{2}-\d{2}$/ })).toBeVisible();
+  await expect(page.getByText('This Queue is empty.')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('E2E-1 | Clash');
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());
