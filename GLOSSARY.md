@@ -9,7 +9,7 @@ The central unit of tracked work, an open loop from inception to archive. It may
 _Avoid_: Task, issue, ticket (a ticket is the Jira-side record, not the Work Item)
 
 **Ticket**:
-A request recorded in Jira, read-only from this app's perspective. A Work Item can link to one.
+A request recorded in Jira. The app can create one for a Work Item, using the Ticket Defaults, but never edits or transitions it. A Work Item can link to one.
 _Avoid_: Issue (reserved for forge issues), story
 
 **Reference**:
@@ -68,6 +68,18 @@ _Avoid_: Tracked repo, registered repo
 
 **Inbox**:
 The holding area for things the user must triage: Tickets pulled from Jira and Merge Requests discovered on a Forge, none of which belong to a Work Item yet. Each can become a Work Item or be dismissed.
+
+**Queue**:
+An ordered list of Work Items the user is forced to work through in the order they were put in. Every step is the user's own action; the app starts nothing on its own. Work Items in a Queue use the regular Status. The order is enforced only for Specifying: a Work Item may enter Specifying only after every earlier Work Item has left it. A Queue is finished when all its Work Items are Done. A Work Item is in at most one Queue at a time.
+_Avoid_: Batch, backlog, board
+
+**Deferred**:
+A Work Item the user pushed to the end of its Queue because it is stuck. It is not skipped; it comes around again in its new position.
+_Avoid_: Skipped (reserved for Skipped Status), postponed
+
+**Ticket Defaults**:
+The app-wide, static Jira values added to every Ticket the app creates: project, issue type and a list of extra fields (e.g. a sprint or an Agile Objects field). They are never set per Work Item.
+_Avoid_: Template, per-ticket fields
 
 **Authored Merge Request**:
 An open Merge Request to which the user contributed, even with a single commit. Discovered from the Forge, not only those opened through this app.
