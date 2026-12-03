@@ -7,6 +7,7 @@ import type { Db } from './db/index.ts';
 import { links, workItems } from './db/schema.ts';
 import type { Runner } from './exec.ts';
 import { parseWorktreeList } from './gitParse.ts';
+import { touchWorkItem } from './workItems.ts';
 import { managedMap } from './repos.ts';
 import type { BaseRefResolver, StatusCache } from './worktreeStatus.ts';
 
@@ -193,12 +194,12 @@ function assertLinkFree(d: Db, workItemId: number, repoPath: string, branch: str
 
 function insertLink(d: Db, workItemId: number, repoPath: string, branch: string, worktreePath: string, now = Date.now()): void {
   d.db.insert(links).values({ workItemId, repoPath, branch, worktreePath, createdAt: now }).run();
-  d.db.update(workItems).set({ updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, workItemId)).run();
+  touchWorkItem(d, workItemId, now);
 }
 
 export function deleteLink(d: Db, id: number, now = Date.now()): boolean {
   const row = d.db.delete(links).where(eq(links.id, id)).returning().get();
-  if (row) d.db.update(workItems).set({ updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, row.workItemId)).run();
+  if (row) touchWorkItem(d, row.workItemId, now);
   return !!row;
 }
 

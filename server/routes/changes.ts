@@ -4,7 +4,7 @@ import { CommitBody, StageBody } from '../../shared/schemas.ts';
 import { z } from 'zod';
 import { CreateMergeRequestBody } from '../../shared/schemas.ts';
 import { createMergeRequest, mergeRequestDraft, pushBranch } from '../push.ts';
-import { getWorkItem } from '../workItems.ts';
+import { getWorkItem, touchWorkItem } from '../workItems.ts';
 import { commit, fileDiff, getChanges, stage, unstage } from '../changes.ts';
 import type { AppContext } from '../app.ts';
 import { commitDetail, commitLog } from '../commits.ts';
@@ -63,7 +63,7 @@ export function registerChangesRoutes(app: FastifyInstance, ctx: AppContext): vo
     ctx.statusCache.invalidate(l.worktreePath);
     if (bumpActivity) {
       const now = Date.now();
-      ctx.db.sqlite.prepare('update work_items set updated_at = ?, last_activity_at = ? where id = ?').run(now, now, l.workItemId);
+      touchWorkItem(ctx.db, l.workItemId, now);
     }
     ctx.hub.publish({ type: 'worktree-status', data: { path: l.worktreePath } });
   };

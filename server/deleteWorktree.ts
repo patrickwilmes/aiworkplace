@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import type { DeleteWorktreeBody, DeleteWorktreePlan, Link } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
 import { factsFor, git, isRemovable, sha256 } from './archive.ts';
-import { links, workItems } from './db/schema.ts';
+import { links } from './db/schema.ts';
+import { touchWorkItem } from './workItems.ts';
 import { listLinks, WorktreeError } from './worktrees.ts';
 
 async function liveLink(ctx: AppContext, linkId: number): Promise<Link> {
@@ -58,7 +59,7 @@ export async function deleteWorktree(ctx: AppContext, linkId: number, body: Dele
   const now = Date.now();
   ctx.db.db.update(links).set({ worktreePath: null }).where(eq(links.id, linkId)).run();
   const row = ctx.db.db.select().from(links).where(eq(links.id, linkId)).get()!;
-  ctx.db.db.update(workItems).set({ updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, row.workItemId)).run();
+  touchWorkItem(ctx.db, row.workItemId, now);
   ctx.scanner.invalidate();
   ctx.statusCache.invalidate();
 }

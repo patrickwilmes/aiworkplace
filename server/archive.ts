@@ -10,6 +10,7 @@ import { parseWorktreeList } from './gitParse.ts';
 import { managedMap } from './repos.ts';
 import { isProtectedBranch } from './push.ts';
 import { removeArchivedFromQueue } from './queues.ts';
+import { touchWorkItem } from './workItems.ts';
 import { listLinks, normalizePath, slugify, WorktreeError } from './worktrees.ts';
 
 const T = 60_000;
@@ -282,7 +283,8 @@ export async function archiveWorkItem(ctx: AppContext, item: WorkItem, body: Arc
   fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ ...record, workItemKey: item.key, title: item.title }, null, 2) + '\n');
   ctx.db.sqlite.transaction(() => {
     removeArchivedFromQueue(ctx.db, item.id);
-    ctx.db.db.update(workItems).set({ status: 'Archived', updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, item.id)).run();
+    ctx.db.db.update(workItems).set({ status: 'Archived' }).where(eq(workItems.id, item.id)).run();
+    touchWorkItem(ctx.db, item.id, now);
     ctx.db.db.insert(archiveRecords).values({ workItemId: item.id, archivedAt: now, archiveDir: dir, summaryJson: JSON.stringify({ results, links: outLinks }) }).run();
   })();
   ctx.scanner.invalidate();
