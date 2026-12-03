@@ -12,7 +12,7 @@ One local web app, for one user, that tracks every open loop (Work Item), drives
 
 ## 3. Non-goals (v1)
 
-Jira writes; merging MRs; force-push; pushing to default/protected branches; rebase, cherry-pick, conflict resolution; embedded terminal; agent orchestration; spec/ticket generation; multi-user; auth; mobile; REST fallback for GitLab/GitHub.
+merging MRs; force-push; pushing to default/protected branches; rebase, cherry-pick, conflict resolution; embedded terminal; agent orchestration; spec/ticket generation; multi-user; auth; mobile; REST fallback for GitLab/GitHub.
 
 ## 4. Architecture
 

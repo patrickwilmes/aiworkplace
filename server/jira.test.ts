@@ -4,12 +4,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createJiraClient, JiraError, normalizeHost, type JiraClient, type JiraTicket } from './jira.ts';
 import { HOST, testApp } from './testutil.ts';
 
-type Call = { url: string; method: string; headers: Record<string, string> };
+type Call = { url: string; method: string; headers: Record<string, string>; body?: string };
 function fakeFetch(pages: Array<{ status?: number; body?: unknown; text?: string } | Error>) {
   const calls: Call[] = [];
   let i = 0;
-  const fn = async (url: string, init: { method: 'GET'; headers: Record<string, string> }) => {
-    calls.push({ url, method: init.method, headers: init.headers });
+  const fn = async (url: string, init: { method: 'GET' | 'POST'; headers: Record<string, string>; body?: string }) => {
+    calls.push({ url, method: init.method, headers: init.headers, body: init.body });
     const p = pages[Math.min(i++, pages.length - 1)]!;
     if (p instanceof Error) throw p;
     return new Response(p.text ?? JSON.stringify(p.body ?? {}), { status: p.status ?? 200 });
@@ -18,12 +18,12 @@ function fakeFetch(pages: Array<{ status?: number; body?: unknown; text?: string
 }
 const issue = (key: string, summary = `S ${key}`, status = 'To Do') => ({ key, fields: { summary, status: { name: status } } });
 
-describe('read-only guarantee', () => {
-  it('source contains no write verbs and a single hardcoded GET call site', () => {
+describe('create-only guarantee', () => {
+  it('source contains no PUT, PATCH or DELETE and a single POST call site', () => {
     const src = fs.readFileSync(path.join(import.meta.dirname, 'jira.ts'), 'utf8');
-    expect(src).not.toMatch(/['"`](POST|PUT|PATCH|DELETE)['"`]/i);
-    expect(src.match(/method:/g)).toHaveLength(2); // the init type + the one call
-    expect(src).toMatch(/method: 'GET'/);
+    expect(src).not.toMatch(/['"`](PUT|PATCH|DELETE)['"`]/i);
+    expect(src.match(/method: 'POST'/g)).toHaveLength(1);
+    expect(src.match(/method: 'GET',/g)).toHaveLength(1);
   });
 
   it('only issues GET requests, including when paginating', async () => {
@@ -31,6 +31,38 @@ describe('read-only guarantee', () => {
     await createJiraClient({ host: 'x.atlassian.net', email: 'me@x.com', token: 'tok' }, f.fn).search('project = A');
     expect(f.calls.length).toBe(2);
     expect(f.calls.every((c) => c.method === 'GET')).toBe(true);
+  });
+});
+
+describe('createIssue', () => {
+  const base = { title: 'T', description: 'D', project: 'PRJ', issueType: 'Task' };
+  it('sends title, description, project, issue type and every default as typed', async () => {
+    const f = fakeFetch([{ status: 201, body: { key: 'PRJ-9' } }]);
+    const out = await createJiraClient({ host: 'jira.corp.example', email: '', token: 'pat' }, f.fn).createIssue({
+      ...base,
+      defaults: [{ fieldId: 'customfield_1', value: '{"id":"10001"}' }, { fieldId: 'customfield_2', value: '42' }],
+    });
+    expect(out).toEqual({ key: 'PRJ-9' });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]!.method).toBe('POST');
+    expect(f.calls[0]!.url).toBe('https://jira.corp.example/rest/api/2/issue');
+    expect(JSON.parse(f.calls[0]!.body!)).toEqual({
+      fields: { project: { key: 'PRJ' }, issuetype: { name: 'Task' }, summary: 'T', description: 'D', customfield_1: { id: '10001' }, customfield_2: 42 },
+    });
+  });
+
+  it('Jira Cloud uses API v3 with an ADF description', async () => {
+    const f = fakeFetch([{ status: 201, body: { key: 'PRJ-1' } }]);
+    await createJiraClient({ host: 'x.atlassian.net', email: 'me@x.com', token: 't' }, f.fn).createIssue({ ...base, defaults: [] });
+    expect(f.calls[0]!.url).toBe('https://x.atlassian.net/rest/api/3/issue');
+    expect(JSON.parse(f.calls[0]!.body!).fields.description).toMatchObject({ type: 'doc', version: 1 });
+  });
+
+  it("surfaces Jira's own error message", async () => {
+    const f = fakeFetch([{ status: 400, body: { errorMessages: ['Bad request'], errors: { customfield_1: 'Field is required' } } }]);
+    await expect(
+      createJiraClient({ host: 'h.example', email: '', token: 't' }, f.fn).createIssue({ ...base, defaults: [] }),
+    ).rejects.toMatchObject({ kind: 'http', message: 'Bad request; customfield_1: Field is required' });
   });
 });
 
@@ -84,7 +116,7 @@ describe('inbox API', () => {
     const state = { result: initial as JiraTicket[] | Error, conns: [] as unknown[] };
     const jiraClient = (conn: unknown): JiraClient => {
       state.conns.push(conn);
-      return { search: async () => { if (state.result instanceof Error) throw state.result; return state.result; } };
+      return { search: async () => { if (state.result instanceof Error) throw state.result; return state.result; }, createIssue: async () => ({ key: 'X-1' }) };
     };
     const t = await testApp({ jiraClient });
     close = () => t.app.close();
@@ -188,5 +220,25 @@ describe('inbox API', () => {
     expect(res.statusCode).toBe(502);
     expect(res.body).not.toContain('"tok"');
     void state;
+  });
+});
+
+describe('Ticket Defaults in Settings', () => {
+  it('stores project, issue type and defaults; rejects invalid JSON', async () => {
+    const t = await testApp();
+    try {
+      const call = (payload: Record<string, unknown>) => t.app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload });
+      const s = (await t.app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+      const defaults = [{ label: 'Sprint', fieldId: 'customfield_10020', value: '123' }];
+      const ok = await call({ ...s, jiraProject: 'PRJ', jiraIssueType: 'Task', jiraTicketDefaults: defaults });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toMatchObject({ jiraProject: 'PRJ', jiraIssueType: 'Task', jiraTicketDefaults: defaults });
+      const bad = await call({ ...s, jiraTicketDefaults: [{ label: 'Sprint', fieldId: 'customfield_10020', value: '{nope' }] });
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json().message).toMatch(/valid JSON/);
+      expect((await t.app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json().jiraTicketDefaults).toEqual(defaults);
+    } finally {
+      await t.app.close();
+    }
   });
 });

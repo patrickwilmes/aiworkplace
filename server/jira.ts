@@ -1,6 +1,6 @@
 /**
- * Read-only Jira REST client. There is exactly one HTTP call site (`get`), it hardcodes
- * GET, and a test asserts that no other verb appears in this file.
+ * Create-only Jira REST client (ADR 0004). Reads use `get`; the single write is `createIssue`
+ * (POST). A test asserts that no PUT, PATCH or DELETE appears in this file.
  */
 
 export interface JiraTicket {
@@ -9,8 +9,18 @@ export interface JiraTicket {
   status: string;
 }
 
+export interface NewIssue {
+  title: string;
+  description: string;
+  project: string;
+  issueType: string;
+  /** Raw JSON values, sent exactly as typed. */
+  defaults: Array<{ fieldId: string; value: string }>;
+}
+
 export interface JiraClient {
   search(jql: string): Promise<JiraTicket[]>;
+  createIssue(issue: NewIssue): Promise<{ key: string }>;
 }
 
 export class JiraError extends Error {
@@ -26,7 +36,7 @@ export interface JiraConnection {
   token: string;
 }
 
-type FetchLike = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
+type FetchLike = (url: string, init: { method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<Response>;
 
 export function normalizeHost(raw: string): string {
   return raw.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
@@ -34,6 +44,26 @@ export function normalizeHost(raw: string): string {
 
 export function ticketUrl(host: string, key: string): string {
   return `https://${normalizeHost(host)}/browse/${encodeURIComponent(key)}`;
+}
+
+function adf(text: string): unknown {
+  const paragraphs = text.split(/\n{2,}/).filter((p) => p.trim() !== '');
+  return {
+    type: 'doc',
+    version: 1,
+    content: paragraphs.map((p) => ({ type: 'paragraph', content: [{ type: 'text', text: p }] })),
+  };
+}
+
+/** Jira's own error text: `errorMessages` plus per-field `errors`, joined. */
+async function jiraErrorMessage(res: Response): Promise<string | undefined> {
+  try {
+    const body = (await res.json()) as { errorMessages?: string[]; errors?: Record<string, string> };
+    const parts = [...(body.errorMessages ?? []), ...Object.entries(body.errors ?? {}).map(([k, v]) => `${k}: ${v}`)];
+    return parts.length ? parts.join('; ') : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 interface Issue { key: string; fields?: { summary?: string; status?: { name?: string } } }
@@ -71,6 +101,39 @@ export function createJiraClient(conn: JiraConnection, fetchImpl: FetchLike = fe
     }
   }
 
+  async function createIssue(issue: NewIssue): Promise<{ key: string }> {
+    const fields: Record<string, unknown> = {
+      project: { key: issue.project },
+      issuetype: { name: issue.issueType },
+      summary: issue.title,
+      description: cloud ? adf(issue.description) : issue.description,
+    };
+    for (const d of issue.defaults) fields[d.fieldId] = JSON.parse(d.value);
+    let res: Response;
+    try {
+      res = await fetchImpl(`https://${host}/rest/api/${cloud ? 3 : 2}/issue`, {
+        method: 'POST',
+        headers: { authorization: auth, accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ fields }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (e) {
+      throw new JiraError(`Could not reach ${host}: ${e instanceof Error ? e.message : String(e)}`, 'network');
+    }
+    if (!res.ok) {
+      const detail = await jiraErrorMessage(res);
+      if (res.status === 401) throw new JiraError(`Jira rejected the credentials (HTTP 401). Check the API token${cloud ? ' and email' : ''} in Settings.`, 'auth');
+      throw new JiraError(detail ?? `Jira returned HTTP ${res.status}`, res.status === 403 ? 'auth' : 'http');
+    }
+    try {
+      const body = (await res.json()) as { key?: string };
+      if (!body.key) throw new Error('no key');
+      return { key: body.key };
+    } catch {
+      throw new JiraError('Jira created the issue but returned no key', 'http');
+    }
+  }
+
   const toTicket = (i: Issue): JiraTicket => ({
     key: i.key,
     summary: i.fields?.summary ?? '(no summary)',
@@ -80,6 +143,7 @@ export function createJiraClient(conn: JiraConnection, fetchImpl: FetchLike = fe
   const MAX_PAGES = 5;
 
   return {
+    createIssue,
     async search(jql) {
       const out: JiraTicket[] = [];
       const q = `jql=${encodeURIComponent(jql)}`;
