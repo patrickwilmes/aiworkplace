@@ -211,6 +211,11 @@ export const UpdateWorkItemBody = z
   .partial();
 export type UpdateWorkItemBody = z.infer<typeof UpdateWorkItemBody>;
 
+export const CreateJiraTicketBody = z.object({
+  title: Title,
+  description: z.string().max(50_000).default(''),
+});
+
 export const WorkItemList = z.array(WorkItem);
 
 export const ApiError = z.object({

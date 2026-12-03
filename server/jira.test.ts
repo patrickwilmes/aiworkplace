@@ -242,3 +242,63 @@ describe('Ticket Defaults in Settings', () => {
     }
   });
 });
+
+describe('create Jira Ticket on a Work Item', () => {
+  async function boot(create: JiraClient['createIssue'], configure = true) {
+    const issues: Array<Parameters<JiraClient['createIssue']>[0]> = [];
+    const jiraClient = (): JiraClient => ({
+      search: async () => [],
+      createIssue: async (i) => { issues.push(i); return create(i); },
+    });
+    const t = await testApp({ jiraClient });
+    const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: Record<string, unknown>) => t.app.inject({ method, url, headers: HOST, payload });
+    if (configure) {
+      const s = (await call('GET', '/api/settings')).json();
+      await call('PUT', '/api/settings', {
+        ...s, jiraTokenSet: undefined, jiraHost: 'jira.example.com', jiraEmail: 'me@example.com',
+        jiraProject: 'PRJ', jiraIssueType: 'Task', jiraTicketDefaults: [{ label: 'Sprint', fieldId: 'customfield_1', value: '7' }],
+      });
+      await call('PUT', '/api/settings/jira-token', { token: 'tok' });
+    }
+    const item = (await call('POST', '/api/work-items', { key: 'w-1', title: 'Work' })).json();
+    return { t, call, issues, item };
+  }
+
+  it('creates the Ticket with defaults, stores jiraKey and keeps key', async () => {
+    const { t, call, issues, item } = await boot(async () => ({ key: 'PRJ-5' }));
+    try {
+      const res = await call('POST', `/api/work-items/${item.id}/jira-ticket`, { title: 'Edited', description: 'Details' });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ key: 'w-1', jiraKey: 'PRJ-5' });
+      expect(issues).toEqual([{ title: 'Edited', description: 'Details', project: 'PRJ', issueType: 'Task', defaults: [{ fieldId: 'customfield_1', value: '7' }] }]);
+      const again = await call('POST', `/api/work-items/${item.id}/jira-ticket`, { title: 'Edited' });
+      expect(again.statusCode).toBe(409);
+      expect(issues).toHaveLength(1);
+    } finally {
+      await t.app.close();
+    }
+  });
+
+  it('shows a Jira error and leaves the Work Item unchanged', async () => {
+    const { t, call, item } = await boot(async () => { throw new JiraError('Field is required', 'http'); });
+    try {
+      const res = await call('POST', `/api/work-items/${item.id}/jira-ticket`, { title: 'T' });
+      expect(res.statusCode).toBe(502);
+      expect(res.json().message).toBe('Field is required');
+      expect((await call('GET', `/api/work-items`)).json()[0].jiraKey).toBeNull();
+    } finally {
+      await t.app.close();
+    }
+  });
+
+  it('refuses when Jira is not connected', async () => {
+    const { t, call, item } = await boot(async () => ({ key: 'PRJ-1' }), false);
+    try {
+      const res = await call('POST', `/api/work-items/${item.id}/jira-ticket`, { title: 'T' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('jira_not_configured');
+    } finally {
+      await t.app.close();
+    }
+  });
+});

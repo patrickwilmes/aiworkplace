@@ -6,7 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   CreateWorkItemBody, HealthResponse, JiraTokenBody, Settings, SettingsResponse, SetupResponse,
-  UpdateWorkItemBody, InboxMergeRequestRef, CreateFromMergeRequestBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, type WorkItemStatus, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody,
+  UpdateWorkItemBody, InboxMergeRequestRef, CreateFromMergeRequestBody, ChecklistTemplateBody, TickBody, WORK_ITEM_STATUSES, type WorkItemStatus, DecideCheckoutBody, ManageRepoBody, InboxResponse, LinkTicketBody, CreateTodoBody, UpdateTodoBody, ReorderTodosBody, CreateReferenceBody, CreateJiraTicketBody,
 } from '../shared/schemas.ts';
 import { ConfigStore, defaultConfigPath } from './config.ts';
 import { createGhAdapter, createGlabAdapter, type ForgeAdapter } from './forge.ts';
@@ -126,7 +126,7 @@ export async function buildApp(opts: AppOptions) {
     let workItemId: number | undefined;
     let m: RegExpExecArray | null;
     if (/^\/api\/work-items\/(\d+)\/archive$/.test(p)) return; // the archive action itself
-    if ((m = /^\/api\/work-items\/(\d+)(?:\/(?:todos(?:\/order)?|worktrees|links))?$/.exec(p))) workItemId = Number(m[1]);
+    if ((m = /^\/api\/work-items\/(\d+)(?:\/(?:todos(?:\/order)?|worktrees|links|jira-ticket))?$/.exec(p))) workItemId = Number(m[1]);
     else if ((m = /^\/api\/todos\/(\d+)$/.exec(p))) {
       workItemId = (ctx.db.sqlite.prepare('select work_item_id w from todos where id = ?').get(Number(m[1])) as { w: number } | undefined)?.w;
     } else if ((m = /^\/api\/links\/(\d+)(?:\/(?!open$).*)?$/.exec(p))) {
@@ -476,6 +476,36 @@ export async function buildApp(opts: AppOptions) {
     settleQueueOf(ctx.db, item.id);
     ctx.hub.publish({ type: 'work-items' });
     return item;
+  });
+  app.post('/api/work-items/:id/jira-ticket', async (req, reply) => {
+    const parsed = CreateJiraTicketBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_ticket', message: z.prettifyError(parsed.error) });
+    const item = getWorkItem(ctx.db, idOf(req));
+    if (!item) return reply.code(404).send(notFound);
+    if (item.jiraKey) return reply.code(409).send({ error: 'ticket_exists', message: `This Work Item already has Ticket ${item.jiraKey}` });
+    const settings = ctx.config.load();
+    const token = await ctx.secrets.get(JIRA_TOKEN);
+    if (!settings.jiraHost.trim() || !token) {
+      return reply.code(400).send({ error: 'jira_not_configured', message: 'Set the Jira host and API token in Settings first' });
+    }
+    if (!settings.jiraProject.trim() || !settings.jiraIssueType.trim()) {
+      return reply.code(400).send({ error: 'ticket_defaults_missing', message: 'Set the Jira project and issue type in Settings first' });
+    }
+    try {
+      const { key } = await ctx.jiraClient({ host: settings.jiraHost, email: settings.jiraEmail, token }).createIssue({
+        title: parsed.data.title,
+        description: parsed.data.description,
+        project: settings.jiraProject,
+        issueType: settings.jiraIssueType,
+        defaults: settings.jiraTicketDefaults.map((d) => ({ fieldId: d.fieldId, value: d.value })),
+      });
+      const updated = updateWorkItem(ctx.db, item.id, { jiraKey: key });
+      ctx.hub.publish({ type: 'work-items' });
+      return reply.code(201).send(updated);
+    } catch (e) {
+      const message = e instanceof JiraError ? e.message : `Creating the Jira Ticket failed: ${e instanceof Error ? e.message : String(e)}`;
+      return reply.code(502).send({ error: 'jira_error', message });
+    }
   });
   app.get('/api/work-items/:id/checklists', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));
