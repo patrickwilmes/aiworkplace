@@ -13,3 +13,4 @@ Each Work Item in a Snapshot gets a short description of what was done, written 
 - Large diffs are trimmed (generated and lock files dropped, biggest files cut) and the description says when it was truncated.
 - Installing a model from Settings downloads weights from Ollama's registry. Only the model name leaves the machine; no project or client code does.
 - A Snapshot's Merge Request list and states are frozen at End as well, so a later merge never rewrites history.
+- The Daily Agenda reuses the same local-only Ollama rule and the same host setting. It is generated on demand rather than at End, and nothing leaves the machine.
