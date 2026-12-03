@@ -21,6 +21,16 @@ interface Changed { item: typeof workItems.$inferSelect; lastChange: number; com
 
 const NO_COMMITS: Input = { messages: [], files: [], truncated: false };
 
+/** The linked branch's ref: the local branch, else its remote-tracking branch, else null when both are gone. */
+async function branchRef(ctx: AppContext, repoPath: string, branch: string): Promise<string | null> {
+  for (const pattern of [`refs/heads/${branch}`, `refs/remotes/*/${branch}`]) {
+    const r = await ctx.runner.run('git', ['for-each-ref', '--format=%(refname)', pattern], { cwd: repoPath, timeoutMs: 10_000 }).catch(() => null);
+    const ref = r?.exitCode === 0 ? r.stdout.split('\n').find((x) => x.trim() && !x.endsWith('/HEAD')) : undefined;
+    if (ref) return ref.trim();
+  }
+  return null;
+}
+
 /** The user's own non-merge commits inside the window on each linked branch, trimmed like Sprint descriptions. */
 async function windowCommits(ctx: AppContext, workItemId: number, windowStart: number, now: number): Promise<{ input: Input; latest: number }> {
   const rows = ctx.db.db.select().from(links).where(eq(links.workItemId, workItemId)).orderBy(links.id).all();
@@ -28,10 +38,12 @@ async function windowCommits(ctx: AppContext, workItemId: number, windowStart: n
   let latest = 0;
   for (const l of rows) {
     if (!l.branch) continue;
+    const ref = await branchRef(ctx, l.repoPath, l.branch);
+    if (!ref) continue;
     const email = (await ctx.runner.run('git', ['config', 'user.email'], { cwd: l.repoPath, timeoutMs: 10_000 }).catch(() => null))?.stdout.trim();
     if (!email) continue;
     const bounds = [`--after=@${Math.floor(windowStart / 1000)}`, `--before=@${Math.ceil(now / 1000)}`];
-    const r = await ctx.runner.run('git', ['log', '-p', '--no-merges', '--fixed-strings', `--author=<${email}>`, `--format=${COMMIT_MARK}%s%n%ct`, ...bounds, `refs/heads/${l.branch}`, '--'], { cwd: l.repoPath, timeoutMs: 30_000 }).catch(() => null);
+    const r = await ctx.runner.run('git', ['log', '-p', '--no-merges', '--fixed-strings', `--author=<${email}>`, `--format=${COMMIT_MARK}%s%n%ct`, ...bounds, ref, '--'], { cwd: l.repoPath, timeoutMs: 30_000 }).catch(() => null);
     if (r && r.exitCode === 0 && r.stdout.trim()) {
       const lines = r.stdout.split('\n');
       const kept: string[] = [];

@@ -274,4 +274,43 @@ describe('Commits in the window feed the Daily Agenda', () => {
     expect(ollama.requests[0]!.prompt).toContain('truncated');
     expect(agenda.text).toContain('truncated');
   });
+
+  describe('Archived Work Items', () => {
+    const archiveIt = async (t: Awaited<ReturnType<typeof boot>>['t'], extra: Record<string, unknown>) => {
+      await t.call('PATCH', `/api/work-items/${t.wi.id}`, { status: 'Done' });
+      const plan = (await t.call('GET', `/api/work-items/${t.wi.id}/archive-plan`)).json();
+      const res = await t.call('POST', `/api/work-items/${t.wi.id}/archive`, { confirm: true, planHash: plan.planHash, ...extra });
+      expect(res.statusCode).toBe(200);
+    };
+
+    it('keeps in-window commits from the local branch after archiving', async () => {
+      const { t, ollama, commit, generate } = await boot();
+      await commit('a.txt', 'hello\n', 'archived work');
+      await git(t.link.repoPath, 'update-ref', 'refs/remotes/origin/feat', 'feat');
+      await archiveIt(t, { allowUnpushed: true });
+      const agenda = await generate();
+      expect(agenda.text).toContain('## K-1 work');
+      expect(ollama.requests[0]!.prompt).toContain('archived work');
+    });
+
+    it('falls back to the remote branch when the local branch is deleted', async () => {
+      const { t, ollama, commit, generate } = await boot();
+      await commit('a.txt', 'hello\n', 'remote only work');
+      await git(t.link.repoPath, 'update-ref', 'refs/remotes/origin/feat', 'feat');
+      await archiveIt(t, { deleteBranches: true });
+      expect((await git(t.link.repoPath, 'branch', '--list', 'feat')).trim()).toBe('');
+      await generate();
+      expect(ollama.requests[0]!.prompt).toContain('remote only work');
+    });
+
+    it('still lists the item from its change log when both branches are gone', async () => {
+      const { t, ollama, commit, generate } = await boot();
+      await commit('a.txt', 'hello\n', 'lost work');
+      await archiveIt(t, { allowUnpushed: true, deleteBranches: true });
+      const agenda = await generate();
+      expect(agenda.text).toContain('## K-1 work');
+      expect(ollama.requests[0]!.prompt).not.toContain('lost work');
+      expect(ollama.requests[0]!.prompt).toContain('moved to Done');
+    });
+  });
 });
