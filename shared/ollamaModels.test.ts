@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INSTALL_OTHER, modelOptions, needsToast } from './ollamaModels.ts';
+import { INSTALL_OTHER, modelOptions, needsToast, pickerOptions } from './ollamaModels.ts';
 
 const INSTALL = { value: INSTALL_OTHER, label: 'Install another model…' };
 
@@ -20,4 +20,13 @@ describe('needsToast', () => {
   it('toasts a new id', () => expect(needsToast(r, new Set())).toBe(true));
   it('does not toast an already toasted id', () => expect(needsToast(r, new Set(['a']))).toBe(false));
   it('does not toast when nothing finished', () => expect(needsToast(null, new Set())).toBe(false));
+});
+
+describe('pickerOptions', () => {
+  it('has no install entry and labels a missing default', () => {
+    expect(pickerOptions(['a'], 'gone')).toEqual([{ value: 'a', label: 'a' }, { value: 'gone', label: 'gone (not installed)' }]);
+  });
+  it('shows only the default when nothing is listed', () => {
+    expect(pickerOptions([], 'd')).toEqual([{ value: 'd', label: 'd (not installed)' }]);
+  });
 });

@@ -25,3 +25,8 @@ export interface FinishedPullResult {
 export function needsToast<T extends { id: string }>(finished: T | null | undefined, toasted: ReadonlySet<string>): finished is T {
   return !!finished && !toasted.has(finished.id);
 }
+
+/** Options for a page-local model pick: installed models plus the Settings default labelled "(not installed)" when missing, no install entry. */
+export function pickerOptions(installed: readonly string[], saved: string): ModelOption[] {
+  return modelOptions(installed, saved).filter((o) => o.value !== INSTALL_OTHER);
+}
