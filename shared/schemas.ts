@@ -58,6 +58,9 @@ export const Settings = z.object({
   awaitingDeployEnabled: z.boolean(),
   /** Opt-in Sprint Review mode: adds the Dashboard. Cannot be switched off while a Sprint is active. */
   sprintReviewEnabled: z.boolean().default(false),
+  /** Local Ollama used to describe what was done in a Sprint. No cloud model is ever used (ADR 0006). */
+  ollamaHost: z.string().min(1).default('localhost:11434'),
+  ollamaModel: z.string().min(1).default('llama3.2'),
   /** Status Checklist templates per Status (never Archived). Edited only via the checklist endpoint. */
   checklists: z.record(z.string(), z.array(z.object({ id: z.string().min(1), text: z.string().min(1) }))).default({}),
 });
@@ -947,7 +950,21 @@ export const DetailMergeRequest = z.object({
 });
 export type DetailMergeRequest = z.infer<typeof DetailMergeRequest>;
 
+export const WorkItemDescription = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('generated'), text: z.string(), truncated: z.boolean(), generatedAt: z.number() }),
+  z.object({ state: z.literal('not_generated') }),
+]);
+export type WorkItemDescription = z.infer<typeof WorkItemDescription>;
+
+/** Result of generating: an unreachable model is a quiet note, never an error. */
+export const GenerateDescriptionResult = z.union([
+  WorkItemDescription,
+  z.object({ state: z.literal('unavailable'), message: z.string() }),
+]);
+export type GenerateDescriptionResult = z.infer<typeof GenerateDescriptionResult>;
+
 export const WorkItemDetail = z.object({
+  description: WorkItemDescription,
   references: ReferenceList,
   mergeRequests: z.array(DetailMergeRequest),
 });

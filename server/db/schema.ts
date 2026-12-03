@@ -174,3 +174,11 @@ export const sprintMembers = sqliteTable('sprint_members', {
   sprintId: integer('sprint_id').notNull().references(() => sprints.id, { onDelete: 'cascade' }),
   workItemId: integer('work_item_id').notNull().references(() => workItems.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.sprintId, t.workItemId] })]);
+
+/** The latest generated description of what was done on a Work Item. */
+export const workItemDescriptions = sqliteTable('work_item_descriptions', {
+  workItemId: integer('work_item_id').primaryKey().references(() => workItems.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  truncated: integer('truncated', { mode: 'boolean' }).notNull(),
+  generatedAt: integer('generated_at').notNull(),
+});

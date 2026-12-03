@@ -140,6 +140,8 @@ export function SettingsPage() {
       pollIntervalMinutes: Number(f.get('pollIntervalMinutes')),
       awaitingDeployEnabled: f.get('awaitingDeployEnabled') === 'on',
       sprintReviewEnabled: f.get('sprintReviewEnabled') === 'on',
+      ollamaHost: String(f.get('ollamaHost')).trim(),
+      ollamaModel: String(f.get('ollamaModel')).trim(),
     });
     if (!parsed.success) return setMessage({ ok: false, text: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     save.mutate(parsed.data);
@@ -181,6 +183,8 @@ export function SettingsPage() {
           </Field>
           <Field label="Stale after (days)"><Input name="stalenessDays" type="number" min={1} defaultValue={data.stalenessDays} required /></Field>
           <Field label="Poll interval (minutes)"><Input name="pollIntervalMinutes" type="number" min={1} defaultValue={data.pollIntervalMinutes} required /></Field>
+          <Field label="Ollama host" hint="Local model used to describe Sprint work. Nothing is sent to a cloud model."><Input name="ollamaHost" defaultValue={data.ollamaHost} required /></Field>
+          <Field label="Ollama model"><Input name="ollamaModel" defaultValue={data.ollamaModel} required /></Field>
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input name="awaitingDeployEnabled" type="checkbox" defaultChecked={data.awaitingDeployEnabled} />

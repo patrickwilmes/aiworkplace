@@ -1,17 +1,39 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, DashboardView, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, GenerateDescriptionResult, DashboardView, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+
+function Description({ id, current }: { id: number; current: WorkItemDetail['description'] }) {
+  const qc = useQueryClient();
+  const gen = useMutation({
+    mutationFn: () => apiSend('POST', `/api/work-items/${id}/description`, {}, GenerateDescriptionResult),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['work-items', 'detail', id] }),
+  });
+  const note = gen.data?.state === 'unavailable' ? gen.data.message : gen.isError ? gen.error.message : null;
+  return (
+    <div>
+      <h3 className="font-medium">What was done</h3>
+      {current.state === 'generated'
+        ? <p className="whitespace-pre-wrap">{current.text}</p>
+        : <p className="text-muted-foreground">Not generated yet.</p>}
+      <Button variant="outline" disabled={gen.isPending} onClick={() => gen.mutate()}>
+        {gen.isPending ? 'Generating…' : current.state === 'generated' ? 'Regenerate' : 'Generate'}
+      </Button>
+      {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+    </div>
+  );
+}
 
 function Detail({ id }: { id: number }) {
   const q = useQuery({ queryKey: ['work-items', 'detail', id], queryFn: () => apiGet(`/api/work-items/${id}/detail`, WorkItemDetail) });
   if (q.isPending) return <p className="text-sm">Loading…</p>;
   if (q.isError) return <p role="alert" className="text-sm text-destructive">{q.error.message}</p>;
-  const { references, mergeRequests } = q.data;
+  const { description, references, mergeRequests } = q.data;
   return (
     <div className="mt-1 space-y-2 rounded-[var(--radius)] border border-border p-3 text-sm">
+      <Description id={id} current={description} />
       <div>
         <h3 className="font-medium">References</h3>
         {references.length === 0 ? <p className="text-muted-foreground">None.</p> : (

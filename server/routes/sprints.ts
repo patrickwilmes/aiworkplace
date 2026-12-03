@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { StartSprintBody } from '../../shared/schemas.ts';
+import { generateDescription } from '../descriptions.ts';
+import { getWorkItem } from '../workItems.ts';
 import type { AppContext } from '../app.ts';
 import { activeSprint, addExplicitMember, explicitMemberIds, removeExplicitMember, endSprint, hasSprints, sprintDashboard, startSprint } from '../sprints.ts';
 
@@ -34,6 +36,14 @@ export function registerSprintRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
     ctx.hub.publish({ type: 'work-items' });
     return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/api/work-items/:id/description', async (req, reply) => {
+    const id = Number(req.params.id);
+    if (!getWorkItem(ctx.db, id)) return reply.code(404).send({ error: 'not_found', message: 'Work Item not found' });
+    const active = activeSprint(ctx.db);
+    if (!active) return reply.code(409).send({ error: 'no_active_sprint', message: 'No Sprint is active' });
+    return generateDescription(ctx, id, active);
   });
 
   app.post('/api/sprints', async (req, reply) => {
