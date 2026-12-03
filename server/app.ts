@@ -23,6 +23,7 @@ import { discoverMergeRequests, dismissMergeRequest, findJiraKey, forgetMergeReq
 import { dismissTicket, getTicket, listInbox, storeSync } from './inbox.ts';
 import { createJiraClient, JiraError, type JiraClient, type JiraConnection } from './jira.ts';
 import { MrViewService } from './mrService.ts';
+import { workItemDetail } from './workItemDetail.ts';
 import { BaseRefResolver, StatusCache, StatusWatcher } from './worktreeStatus.ts';
 import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
@@ -589,6 +590,9 @@ export async function buildApp(opts: AppOptions) {
     ctx.hub.publish({ type: 'work-items' });
     return reply.code(204).send();
   });
+  app.get('/api/work-items/:id/detail', async (req, reply) =>
+    getWorkItem(ctx.db, idOf(req)) ? workItemDetail(ctx, idOf(req)) : reply.code(404).send(notFound),
+  );
   app.post('/api/work-items/:id/open-spec', async (req, reply) => {
     const item = getWorkItem(ctx.db, idOf(req));
     if (!item) return reply.code(404).send(notFound);

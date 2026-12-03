@@ -1,20 +1,52 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, DashboardView, SprintView, WorkItemList } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardView, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 
+function Detail({ id }: { id: number }) {
+  const q = useQuery({ queryKey: ['work-items', 'detail', id], queryFn: () => apiGet(`/api/work-items/${id}/detail`, WorkItemDetail) });
+  if (q.isPending) return <p className="text-sm">Loading…</p>;
+  if (q.isError) return <p role="alert" className="text-sm text-destructive">{q.error.message}</p>;
+  const { references, mergeRequests } = q.data;
+  return (
+    <div className="mt-1 space-y-2 rounded-[var(--radius)] border border-border p-3 text-sm">
+      <div>
+        <h3 className="font-medium">References</h3>
+        {references.length === 0 ? <p className="text-muted-foreground">None.</p> : (
+          <ul>{references.map((r) => <li key={r.id}><a className="underline" href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a></li>)}</ul>
+        )}
+      </div>
+      <div>
+        <h3 className="font-medium">Merge Requests</h3>
+        {mergeRequests.length === 0 ? <p className="text-muted-foreground">None.</p> : (
+          <ul>
+            {mergeRequests.map((m) => (
+              <li key={m.linkId}>
+                <a className="underline" href={m.url} target="_blank" rel="noopener noreferrer">{m.forge === 'gitlab' ? '!' : '#'}{m.number}</a>
+                {m.state && <span className="ml-2 rounded border border-border px-1 text-xs">{m.state}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Section({ title, items, onRemove }: { title: string; items: DashboardItem[]; onRemove?: (id: number) => void }) {
+  const [open, setOpen] = useState<number | null>(null);
   return (
     <section aria-label={title} className="space-y-1">
       <h2 className="font-medium">{title}</h2>
       <ul className="space-y-1">
         {items.map((i) => (
-          <li key={i.id} className="text-sm"><span className="font-mono">{i.key}</span> {i.title}
+          <li key={i.id} className="text-sm"><button type="button" className="text-left hover:underline" aria-expanded={open === i.id} onClick={() => setOpen(open === i.id ? null : i.id)}><span className="font-mono">{i.key}</span> {i.title}</button>
             {i.explicit && onRemove && (
               <Button variant="outline" className="ml-2" aria-label={`Remove ${i.key} from Sprint`} onClick={() => onRemove(i.id)}>Remove</Button>
             )}
+            {open === i.id && <Detail id={i.id} />}
           </li>
         ))}
       </ul>
