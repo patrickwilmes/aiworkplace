@@ -21,7 +21,7 @@ export async function buildEndPlan(ctx: AppContext): Promise<EndPlan> {
     }
     const plan = await buildPlan(ctx, item);
     const hard = plan.links.flatMap((l) => l.problems.map((p) => `${l.repoName} / ${l.branch}: ${p}`));
-    const problems = hard.length ? plan.blockers : plan.needsUnpushedOverride ? plan.blockers : [];
+    const problems = hard.length > 0 || plan.needsUnpushedOverride ? plan.blockers : [];
     items.push({ workItemId: item.id, key: item.key, title: item.title, plan, problems, unpushedOnly: hard.length === 0 && problems.length > 0 });
   }
   return { items, planHash: sha256(JSON.stringify(items.map((i) => [i.workItemId, i.plan?.planHash ?? i.problems]))) };
