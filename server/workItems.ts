@@ -1,4 +1,4 @@
-import { eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { CreateWorkItemBody, UpdateWorkItemBody, WorkItem } from '../shared/schemas.ts';
 import type { Db } from './db/index.ts';
 import { sprints, workItemChanges, workItems } from './db/schema.ts';
@@ -19,10 +19,14 @@ const withJira = (d: Db, rows: Row[]): WorkItem[] => {
 };
 const withJiraOne = (d: Db, r: Row): WorkItem => withJira(d, [r])[0]!;
 
-/** Records a change for Sprint Review. Does nothing unless a Sprint is active. */
+export const CHANGE_RETENTION_MS = 30 * 86_400_000;
+
+/** Records a change. Entries older than the retention window are pruned, except those an active Sprint still needs. */
 export function recordChange({ db }: Db, workItemId: number, kind: string, now = Date.now(), toStatus: string | null = null): void {
-  if (!db.select({ id: sprints.id }).from(sprints).where(isNull(sprints.endedAt)).get()) return;
   db.insert(workItemChanges).values({ workItemId, at: now, kind, toStatus }).run();
+  const sprint = db.select({ startedAt: sprints.startedAt }).from(sprints).where(isNull(sprints.endedAt)).get();
+  const cutoff = Math.min(now - CHANGE_RETENTION_MS, sprint?.startedAt ?? Infinity);
+  db.delete(workItemChanges).where(lt(workItemChanges.at, cutoff)).run();
 }
 
 /** The only place that stamps a Work Item's update and last-activity time. Also records the change for an active Sprint. */
@@ -66,7 +70,8 @@ export function updateWorkItem(d: Db, id: number, body: UpdateWorkItemBody, now 
   if (!before) return null;
   if (hasPatch) db.update(workItems).set(patch).where(eq(workItems.id, id)).run();
   const moved = body.status !== undefined && body.status !== before.status;
-  touchWorkItem(d, id, now, moved ? 'status' : 'edit', moved ? body.status : null);
+  const kind = moved ? 'status' : body.notesMd !== undefined ? 'note_edited' : 'edit';
+  touchWorkItem(d, id, now, kind, moved ? body.status : null);
   return getWorkItem(d, id);
 }
 

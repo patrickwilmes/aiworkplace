@@ -194,12 +194,12 @@ function assertLinkFree(d: Db, workItemId: number, repoPath: string, branch: str
 
 function insertLink(d: Db, workItemId: number, repoPath: string, branch: string, worktreePath: string, now = Date.now()): void {
   d.db.insert(links).values({ workItemId, repoPath, branch, worktreePath, createdAt: now }).run();
-  touchWorkItem(d, workItemId, now);
+  touchWorkItem(d, workItemId, now, 'link_created');
 }
 
 export function deleteLink(d: Db, id: number, now = Date.now()): boolean {
   const row = d.db.delete(links).where(eq(links.id, id)).returning().get();
-  if (row) touchWorkItem(d, row.workItemId, now);
+  if (row) touchWorkItem(d, row.workItemId, now, 'link_removed');
   return !!row;
 }
 

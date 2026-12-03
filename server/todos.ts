@@ -13,7 +13,7 @@ export function listTodos({ db }: Db, workItemId: number): Todo[] {
 export function addTodo(d: Db, workItemId: number, text: string, now = Date.now()): Todo {
   const top = d.db.select({ m: max(todos.order) }).from(todos).where(eq(todos.workItemId, workItemId)).get();
   const row = d.db.insert(todos).values({ workItemId, text, order: (top?.m ?? -1) + 1 }).returning().get();
-  bump(d, workItemId, now);
+  bump(d, workItemId, now, 'todo_added');
   return row;
 }
 
@@ -23,13 +23,13 @@ export function updateTodo(d: Db, id: number, patch: { text?: string; done?: boo
     ? d.db.update(todos).set(clean).where(eq(todos.id, id)).returning().get()
     : d.db.select().from(todos).where(eq(todos.id, id)).get();
   if (!row) return null;
-  bump(d, row.workItemId, now);
+  bump(d, row.workItemId, now, patch.done === undefined ? 'todo_edited' : patch.done ? 'todo_ticked' : 'todo_unticked');
   return row;
 }
 
 export function deleteTodo(d: Db, id: number, now = Date.now()): boolean {
   const row = d.db.delete(todos).where(eq(todos.id, id)).returning().get();
-  if (row) bump(d, row.workItemId, now);
+  if (row) bump(d, row.workItemId, now, 'todo_removed');
   return !!row;
 }
 
@@ -43,6 +43,6 @@ export function reorderTodos(d: Db, workItemId: number, ids: number[], now = Dat
       d.db.update(todos).set({ order: i }).where(and(eq(todos.id, id), eq(todos.workItemId, workItemId))).run(),
     );
   })();
-  bump(d, workItemId, now);
+  bump(d, workItemId, now, 'todo_reordered');
   return listTodos(d, workItemId);
 }

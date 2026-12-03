@@ -4,6 +4,7 @@ import { InboxMergeRequest } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
 import { dismissedMergeRequests, inboxTickets, links, workItems } from './db/schema.ts';
 import type { OpenMergeRequest, OpenMergeRequestListing } from './forge.ts';
+import { recordChange } from './workItems.ts';
 import { isDirectory } from './launch.ts';
 import { repoForge } from './push.ts';
 import { managedMap } from './repos.ts';
@@ -91,10 +92,11 @@ const containsKey = (text: string, key: string) => new RegExp(`(^|[^A-Za-z0-9])$
 function attachAuthored(ctx: AppContext, repoPath: string, forge: string, mr: OpenMergeRequest, now: number): boolean {
   const { db } = ctx.db;
   const mrRef = JSON.stringify({ forge, number: mr.number, url: mr.url });
-  const byBranch = db.select({ id: links.id }).from(links)
+  const byBranch = db.select({ id: links.id, workItemId: links.workItemId }).from(links)
     .where(and(eq(links.repoPath, repoPath), eq(links.branch, mr.sourceBranch), isNull(links.mrRef))).orderBy(links.id).get();
   if (byBranch) {
     db.update(links).set({ mrRef }).where(eq(links.id, byBranch.id)).run();
+    recordChange(ctx.db, byBranch.workItemId, 'mr_linked', now);
     return true;
   }
   const texts = [mr.sourceBranch, ...mr.commits.map((c) => c.message)];
@@ -106,6 +108,7 @@ function attachAuthored(ctx: AppContext, repoPath: string, forge: string, mr: Op
     .where(and(eq(links.workItemId, item.id), eq(links.repoPath, repoPath), eq(links.branch, mr.sourceBranch))).get();
   if (existing) return false;
   db.insert(links).values({ workItemId: item.id, repoPath, branch: mr.sourceBranch, worktreePath: null, mrRef, createdAt: now }).run();
+  recordChange(ctx.db, item.id, 'mr_linked', now);
   return true;
 }
 

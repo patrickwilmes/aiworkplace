@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, max } from 'drizzle-orm';
 import type { AppContext } from './app.ts';
 import type { Db } from './db/index.ts';
 import { links, sprintMembers, sprints, workItemChanges, workItems } from './db/schema.ts';
@@ -38,7 +38,9 @@ export function startSprint(d: Db, name: string | undefined, now = Date.now()): 
   if (activeRow(d)) {
     return { ok: false, code: 409, error: 'sprint_active', message: 'A Sprint is already active. End it before starting another.' };
   }
-  const row = d.db.insert(sprints).values({ name: name?.trim() || null, startedAt: now }).returning().get();
+  // Changes are logged all the time, so the window must open after the last one: a change in the same millisecond is not "during" the Sprint.
+  const last = d.db.select({ at: max(workItemChanges.at) }).from(workItemChanges).get()?.at ?? 0;
+  const row = d.db.insert(sprints).values({ name: name?.trim() || null, startedAt: Math.max(now, last + 1) }).returning().get();
   return { ok: true, sprint: toView(row) };
 }
 

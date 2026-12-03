@@ -51,7 +51,7 @@ export function setTick(d: Db, workItemId: number, current: WorkItemStatus, sett
   if (section.state === 'future') return 'locked';
   if (value) d.db.insert(checklistTicks).values({ workItemId, itemId, tickedAt: now }).onConflictDoNothing().run();
   else d.db.delete(checklistTicks).where(and(eq(checklistTicks.workItemId, workItemId), eq(checklistTicks.itemId, itemId))).run();
-  recordChange(d, workItemId, 'checklist', now);
+  recordChange(d, workItemId, value ? 'checklist_ticked' : 'checklist_unticked', now);
   return 'ok';
 }
 
