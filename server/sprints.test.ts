@@ -114,8 +114,8 @@ describe('live Dashboard', () => {
     await start(app);
     expect(keys((await dash(app)).groups.flatMap((g: { items: [] }) => g.items))).toEqual([]);
     await patch(app, before.id, { notesMd: 'now in a Sprint' });
-    const review = await mk(app, 'REV', 'In review');
-    const test = await mk(app, 'TST', 'Testing');
+    await mk(app, 'REV', 'In review');
+    await mk(app, 'TST', 'Testing');
     const done = await mk(app, 'DONE', 'In progress');
     await patch(app, done.id, { status: 'In review' });
     await patch(app, done.id, { status: 'Testing' });
@@ -128,8 +128,6 @@ describe('live Dashboard', () => {
       ['Testing', ['TST']],
     ]);
     expect(JSON.stringify(d)).not.toContain(untouched.key);
-    expect(review.id).toBeDefined();
-    expect(test.id).toBeDefined();
   });
 
   it('excludes Inbox, Specifying and Ready', async () => {

@@ -57,10 +57,10 @@ export function DashboardPage() {
         {active && <Button variant="outline" onClick={() => end.mutate()} disabled={end.isPending}>End Sprint</Button>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {active ? (
+      {active && (
         <p role="status">Current Sprint: <strong>{active.name}</strong> <span className="text-sm text-muted-foreground">(started {when(active.startedAt)})</span></p>
-      ) : null}
-      {active && live.data ? (
+      )}
+      {active && live.data && (
         <div className="space-y-4">
           {live.data.done.length > 0 && <Section title="Done" items={live.data.done} />}
           {live.data.groups.map((g) => <Section key={g.status} title={g.status} items={g.items} />)}
@@ -68,8 +68,8 @@ export function DashboardPage() {
             <p className="text-sm text-muted-foreground">Nothing has changed in this Sprint yet.</p>
           )}
         </div>
-      ) : null}
-      {active ? null : (
+      )}
+      {!active && (
         <form
           aria-label="Start Sprint"
           className="grid max-w-md gap-3 rounded-[var(--radius)] border border-border p-4"
