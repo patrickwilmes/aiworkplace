@@ -1037,10 +1037,11 @@ export const GenerateAgendaResult = z.union([
 ]);
 export type GenerateAgendaResult = z.infer<typeof GenerateAgendaResult>;
 
-/** Progress of the in-memory generation run; `error` is set when the last run failed as a whole. */
+/** Outcome of the last finished run; `id` is unique per run so clients toast each run once. */
 export const FinishedAgenda = z.object({ id: z.string(), ok: z.boolean(), error: z.string().optional() });
 export type FinishedAgenda = z.infer<typeof FinishedAgenda>;
 
+/** Progress of the in-memory generation run; `error` is set when the last run failed as a whole. */
 export const AgendaStatus = z.object({
   running: z.boolean(),
   completed: z.number(),
