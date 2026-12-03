@@ -51,8 +51,9 @@ export function endSprint(d: Db, now = Date.now()): SprintResult {
 
 export type MemberResult = { ok: true } | { ok: false; code: number; error: string; message: string };
 
-export function addExplicitMember({ db }: Db, workItemId: number): MemberResult {
-  const sprint = db.select().from(sprints).where(isNull(sprints.endedAt)).get();
+export function addExplicitMember(d: Db, workItemId: number): MemberResult {
+  const { db } = d;
+  const sprint = activeRow(d);
   if (!sprint) return { ok: false, code: 409, error: 'no_active_sprint', message: 'No Sprint is active' };
   const w = db.select().from(workItems).where(eq(workItems.id, workItemId)).get();
   if (!w) return { ok: false, code: 404, error: 'not_found', message: 'Work Item not found' };
@@ -61,8 +62,9 @@ export function addExplicitMember({ db }: Db, workItemId: number): MemberResult 
   return { ok: true };
 }
 
-export function removeExplicitMember({ db }: Db, workItemId: number): MemberResult {
-  const sprint = db.select().from(sprints).where(isNull(sprints.endedAt)).get();
+export function removeExplicitMember(d: Db, workItemId: number): MemberResult {
+  const { db } = d;
+  const sprint = activeRow(d);
   if (!sprint) return { ok: false, code: 409, error: 'no_active_sprint', message: 'No Sprint is active' };
   db.delete(sprintMembers).where(and(eq(sprintMembers.sprintId, sprint.id), eq(sprintMembers.workItemId, workItemId))).run();
   return { ok: true };
