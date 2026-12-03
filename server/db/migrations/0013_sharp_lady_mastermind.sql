@@ -1,0 +1,1 @@
+ALTER TABLE `queues` ADD `finished_at` integer;

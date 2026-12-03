@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { removeArchivedFromQueue } from './queues.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -275,6 +276,7 @@ export async function archiveWorkItem(ctx: AppContext, item: WorkItem, body: Arc
   const record: ArchiveRecord = { workItemId: item.id, archivedAt: now, archiveDir: dir, results, links: outLinks };
   fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ ...record, workItemKey: item.key, title: item.title }, null, 2) + '\n');
   ctx.db.sqlite.transaction(() => {
+    removeArchivedFromQueue(ctx.db, item.id);
     ctx.db.db.update(workItems).set({ status: 'Archived', updatedAt: now, lastActivityAt: now }).where(eq(workItems.id, item.id)).run();
     ctx.db.db.insert(archiveRecords).values({ workItemId: item.id, archivedAt: now, archiveDir: dir, summaryJson: JSON.stringify({ results, links: outLinks }) }).run();
   })();

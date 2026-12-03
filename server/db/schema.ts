@@ -138,6 +138,8 @@ export const queues = sqliteTable('queues', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull(),
   createdAt: integer('created_at').notNull(),
+  /** Set once every Work Item in the Queue is Done; the Queue then leaves the active view. */
+  finishedAt: integer('finished_at'),
 });
 
 /** A Work Item's place in a Queue. A Work Item is in at most one Queue. */

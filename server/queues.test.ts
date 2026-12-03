@@ -267,3 +267,62 @@ describe('Defer to end and remove from Queue', () => {
     expect(res.statusCode).toBe(404);
   });
 });
+
+describe('Queue completion and history', () => {
+  const patch = (app: App, id: number, status: string) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status } });
+  const list = async (app: App, state?: string) =>
+    (await app.inject({ method: 'GET', url: `/api/queues${state ? `?state=${state}` : ''}`, headers: HOST })).json() as Array<{ id: number; finishedAt: number | null }>;
+  const archive = async (app: App, id: number) => {
+    const plan = (await app.inject({ method: 'GET', url: `/api/work-items/${id}/archive-plan`, headers: HOST })).json();
+    return app.inject({ method: 'POST', url: `/api/work-items/${id}/archive`, headers: HOST, payload: { confirm: true, planHash: plan.planHash } });
+  };
+
+  it('keeps a Queue active while any item is not Done', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a\nb' })).json();
+    await patch(app, queue.items[0].id, 'Done');
+    expect((await list(app)).map((q) => q.id)).toEqual([queue.id]);
+    expect(await list(app, 'finished')).toEqual([]);
+  });
+
+  it('finishes a Queue when every item is Done and keeps it as history', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a\nb' })).json();
+    const other = (await create(app, { entries: 'c' })).json().queue;
+    for (const i of queue.items) expect((await patch(app, i.id, 'Done')).statusCode).toBe(200);
+    expect((await list(app)).map((q) => q.id)).toEqual([other.id]);
+    const history = await list(app, 'finished');
+    expect(history.map((q) => q.id)).toEqual([queue.id]);
+    expect(history[0]?.finishedAt).toBeTypeOf('number');
+    const view = (await app.inject({ method: 'GET', url: `/api/queues/${queue.id}`, headers: HOST })).json();
+    expect(view.items).toHaveLength(2);
+  });
+
+  it('reopens a finished Queue when an item moves back out of Done', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a' })).json();
+    await patch(app, queue.items[0].id, 'Done');
+    await patch(app, queue.items[0].id, 'In progress');
+    expect((await list(app)).map((q) => q.id)).toEqual([queue.id]);
+  });
+
+  it('archiving a Work Item removes it from its Queue', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a\nb' })).json();
+    for (const i of queue.items) await patch(app, i.id, 'Done');
+    expect((await archive(app, queue.items[0].id)).statusCode).toBe(200);
+    const view = (await app.inject({ method: 'GET', url: `/api/queues/${queue.id}`, headers: HOST })).json();
+    expect(view.items.map((i: { key: string }) => i.key)).toEqual([queue.items[1].key]);
+    expect(view.items[0]?.position).toBe(0);
+  });
+
+  it('a Queue whose last item is archived stays in history', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a' })).json();
+    await patch(app, queue.items[0].id, 'Done');
+    expect((await archive(app, queue.items[0].id)).statusCode).toBe(200);
+    expect((await list(app, 'finished')).map((q) => q.id)).toEqual([queue.id]);
+    expect(await list(app)).toEqual([]);
+  });
+});

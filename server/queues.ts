@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { getTicket } from './inbox.ts';
 import type { Db } from './db/index.ts';
 import { appMeta, links, queueItems, queues, workItems } from './db/schema.ts';
@@ -29,6 +29,8 @@ export interface QueueView {
   id: number;
   name: string;
   createdAt: number;
+  /** Set when every item is Done: the Queue is history, not active. */
+  finishedAt: number | null;
   items: QueueItemView[];
 }
 
@@ -90,8 +92,38 @@ export function queueView(d: Db, id: number): QueueView | null {
   return { ...q, items: items.map((i) => ({ ...i, specifyNext: i.id === next && !hasStarted(i.status as WorkItemStatus) })) };
 }
 
-export function listQueues(d: Db): QueueView[] {
-  return d.db.select({ id: queues.id }).from(queues).orderBy(queues.id).all().map((q) => queueView(d, q.id)!);
+export function listQueues(d: Db, state: 'active' | 'finished' = 'active'): QueueView[] {
+  const where = state === 'finished' ? isNotNull(queues.finishedAt) : isNull(queues.finishedAt);
+  return d.db.select({ id: queues.id }).from(queues).where(where).orderBy(queues.id).all().map((q) => queueView(d, q.id)!);
+}
+
+/**
+ * A Queue is finished when all its items are Done, and reopens if one leaves Done.
+ * A Queue emptied by archiving keeps whatever state it had.
+ */
+export function settleQueue(d: Db, queueId: number, now = Date.now()): void {
+  const statuses = d.db.select({ status: workItems.status }).from(queueItems)
+    .innerJoin(workItems, eq(workItems.id, queueItems.workItemId)).where(eq(queueItems.queueId, queueId)).all();
+  if (statuses.length === 0) return;
+  const done = statuses.every((s) => s.status === 'Done');
+  const q = d.db.select().from(queues).where(eq(queues.id, queueId)).get();
+  if (!q) return;
+  if (done && q.finishedAt === null) d.db.update(queues).set({ finishedAt: now }).where(eq(queues.id, queueId)).run();
+  if (!done && q.finishedAt !== null) d.db.update(queues).set({ finishedAt: null }).where(eq(queues.id, queueId)).run();
+}
+
+/** Re-evaluate the Queue a Work Item belongs to, after its Status changed. */
+export function settleQueueOf(d: Db, workItemId: number): void {
+  const mine = d.db.select().from(queueItems).where(eq(queueItems.workItemId, workItemId)).get();
+  if (mine) settleQueue(d, mine.queueId);
+}
+
+/** Archiving takes the item out of its Queue; the Queue is settled first so a completed one is not lost. */
+export function removeArchivedFromQueue(d: Db, workItemId: number): void {
+  const mine = d.db.select().from(queueItems).where(eq(queueItems.workItemId, workItemId)).get();
+  if (!mine) return;
+  settleQueue(d, mine.queueId);
+  removeFromQueue(d, mine.queueId, workItemId);
 }
 
 export function createQueue(d: Db, name: string | undefined, entries: string, now = Date.now()): { queue: QueueView; rejected: RejectedLine[] } {
@@ -149,6 +181,7 @@ export function addToQueue(d: Db, queueId: number, source: { workItemId: number 
     const last = d.db.select({ m: sql<number>`coalesce(max(${queueItems.position}), -1)` }).from(queueItems)
       .where(eq(queueItems.queueId, queueId)).get()!.m;
     d.db.insert(queueItems).values({ workItemId, queueId, position: last + 1 }).run();
+    settleQueue(d, queueId);
     return { ok: true, queue: queueView(d, queueId)! };
   })();
 }
@@ -183,6 +216,7 @@ export function removeFromQueue(d: Db, queueId: number, workItemId: number): Que
     d.db.delete(queueItems).where(eq(queueItems.workItemId, workItemId)).run();
     d.db.update(queueItems).set({ position: sql`${queueItems.position} - 1` })
       .where(and(eq(queueItems.queueId, queueId), gt(queueItems.position, mine.position))).run();
+    settleQueue(d, queueId);
     return { ok: true, queue: queueView(d, queueId)! };
   })();
 }
