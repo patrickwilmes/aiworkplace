@@ -157,12 +157,15 @@ export type QueueEditResult =
   | { ok: true; queue: QueueView }
   | { ok: false; code: 404; error: 'not_found'; message: string };
 
+const findQueueItem = (d: Db, queueId: number, workItemId: number) =>
+  d.db.select().from(queueItems).where(and(eq(queueItems.workItemId, workItemId), eq(queueItems.queueId, queueId))).get();
+
 const notInQueue = (): QueueEditResult => ({ ok: false, code: 404, error: 'not_found', message: 'Work Item is not in this Queue' });
 
 /** Push a stuck item to the back of its Queue and mark it Deferred, so it no longer blocks later items. */
 export function deferQueueItem(d: Db, queueId: number, workItemId: number): QueueEditResult {
   return d.sqlite.transaction((): QueueEditResult => {
-    const mine = d.db.select().from(queueItems).where(and(eq(queueItems.workItemId, workItemId), eq(queueItems.queueId, queueId))).get();
+    const mine = findQueueItem(d, queueId, workItemId);
     if (!mine) return notInQueue();
     const last = d.db.select({ m: sql<number>`max(${queueItems.position})` }).from(queueItems).where(eq(queueItems.queueId, queueId)).get()!.m;
     d.db.update(queueItems).set({ position: sql`${queueItems.position} - 1` })
@@ -175,7 +178,7 @@ export function deferQueueItem(d: Db, queueId: number, workItemId: number): Queu
 /** Take an item out of its Queue. The Work Item and its Status are untouched; the Queue closes ranks. */
 export function removeFromQueue(d: Db, queueId: number, workItemId: number): QueueEditResult {
   return d.sqlite.transaction((): QueueEditResult => {
-    const mine = d.db.select().from(queueItems).where(and(eq(queueItems.workItemId, workItemId), eq(queueItems.queueId, queueId))).get();
+    const mine = findQueueItem(d, queueId, workItemId);
     if (!mine) return notInQueue();
     d.db.delete(queueItems).where(eq(queueItems.workItemId, workItemId)).run();
     d.db.update(queueItems).set({ position: sql`${queueItems.position} - 1` })

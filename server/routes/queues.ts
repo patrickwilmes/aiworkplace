@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { AddQueueItemBody, CreateQueueBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { addToQueue, createQueue, deferQueueItem, listQueues, queueView, removeFromQueue } from '../queues.ts';
@@ -30,7 +30,7 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext): void
     return reply.code(201).send(result.queue);
   });
 
-  const editRoute = (fn: typeof deferQueueItem) => async (req: { params: unknown }, reply: import('fastify').FastifyReply) => {
+  const editRoute = (fn: typeof deferQueueItem) => async (req: { params: unknown }, reply: FastifyReply) => {
     const { id, itemId } = req.params as { id: string; itemId: string };
     const result = fn(ctx.db, Number(id), Number(itemId));
     if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
