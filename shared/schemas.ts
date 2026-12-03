@@ -656,6 +656,21 @@ export const ArchiveRecord = z.object({
 });
 export type ArchiveRecord = z.infer<typeof ArchiveRecord>;
 
+// ---------- Delete Worktree ----------
+
+export const DeleteWorktreePlan = ArchivePlanLink.extend({
+  /** Reasons the delete would be refused right now (hard problems and uncommitted changes). */
+  blockers: z.array(z.string()),
+  notes: z.array(z.string()),
+  planHash: z.string(),
+});
+export type DeleteWorktreePlan = z.infer<typeof DeleteWorktreePlan>;
+
+export const DeleteWorktreeBody = z.object({
+  planHash: z.string().min(1),
+});
+export type DeleteWorktreeBody = z.infer<typeof DeleteWorktreeBody>;
+
 // ---------- Merge Request and Pipeline view (ticket 012) ----------
 
 export const CiStatus = z.enum(['success', 'failed', 'running', 'pending', 'canceled', 'skipped', 'manual', 'unknown']);

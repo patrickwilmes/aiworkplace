@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Input, Select } from '@/components/ui/field';
+import { DeleteWorktreePanel } from '@/components/delete-worktree-panel';
 import { PipelineDetail, StatusBadge } from '@/components/pipeline-view';
 
 function StatusBadges({ status }: { status: WorktreeStatus | null }) {
@@ -48,6 +49,7 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
     onSuccess: () => setError(null),
     onError: (e) => setError(e.message),
   });
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const canOpen = link.state === 'ok' && !!link.worktreePath;
   return (
     <li className="space-y-1 px-3 py-2">
@@ -72,11 +74,13 @@ function LinkRow({ link, onUnlink }: { link: Link; onUnlink: () => void }) {
             <Button variant="outline" disabled={open.isPending} aria-label={`Open ${link.repoName} ${link.branch} in Claude Code`} onClick={() => open.mutate('claude')}>Claude</Button>
           </>
         )}
+        {canOpen && <Button variant="outline" aria-label={`Delete worktree ${link.repoName} ${link.branch}`} onClick={() => setConfirmDelete(true)}>Delete worktree</Button>}
         <Button variant="ghost" aria-label={`Unlink ${link.repoName} ${link.branch}`} onClick={onUnlink}>Unlink</Button>
       </div>
       {link.worktreePath && <p className="break-all font-mono text-xs text-muted-foreground">{link.worktreePath}</p>}
  {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {link.reason && <p role="status" className="text-sm text-destructive">{reasonText[link.reason]}</p>}
+      {confirmDelete && <DeleteWorktreePanel link={link} onClose={() => setConfirmDelete(false)} />}
     </li>
   );
 }

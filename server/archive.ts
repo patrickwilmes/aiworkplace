@@ -15,9 +15,9 @@ import { listLinks, normalizePath, slugify, WorktreeError } from './worktrees.ts
 const T = 60_000;
 const BIG = 256 * 1024 * 1024;
 const MAX_UNTRACKED = 2000;
-const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+export const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
-const git = (ctx: AppContext, cwd: string, args: string[], extra: { stdin?: string; timeoutMs?: number } = {}) =>
+export const git = (ctx: AppContext, cwd: string, args: string[], extra: { stdin?: string; timeoutMs?: number } = {}) =>
   ctx.runner.run('git', ['-c', 'core.quotepath=false', ...args], { cwd, timeoutMs: extra.timeoutMs ?? T, maxBuffer: BIG, stdin: extra.stdin });
 
 /** `<root>/<key>`, or with a timestamp if that already exists. The key is validated: no separators. */
@@ -27,7 +27,7 @@ function plannedDir(ctx: AppContext, key: string): string {
   return `${base}-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}`;
 }
 
-interface LinkFacts {
+export interface LinkFacts {
   link: Link;
   plan: ArchivePlanLink;
   /** Hash of the worktree's visible state: ties the plan to what the user saw. */
@@ -35,7 +35,7 @@ interface LinkFacts {
   untracked: string[];
 }
 
-async function factsFor(ctx: AppContext, link: Link): Promise<LinkFacts> {
+export async function factsFor(ctx: AppContext, link: Link): Promise<LinkFacts> {
   const base = {
     linkId: link.id, repoName: link.repoName, repoPath: link.repoPath, branch: link.branch, worktreePath: link.worktreePath,
     headSha: null as string | null, dirtyCount: 0, dirtyFiles: [] as ArchivePlanLink['dirtyFiles'],
@@ -125,6 +125,13 @@ function toPlan(ctx: AppContext, item: WorkItem, facts: LinkFacts[]): ArchivePla
 
 export async function buildPlan(ctx: AppContext, item: WorkItem): Promise<ArchivePlan> {
   return toPlan(ctx, item, await gather(ctx, item));
+}
+
+/** Last check before `git worktree remove`: still registered, unlocked and not the main checkout. */
+export async function isRemovable(ctx: AppContext, repoPath: string, wt: string): Promise<boolean> {
+  const list = await git(ctx, repoPath, ['worktree', 'list', '--porcelain']);
+  const w = list.exitCode === 0 ? parseWorktreeList(list.stdout).find((x) => normalizePath(x.path) === normalizePath(wt)) : undefined;
+  return !!w && !w.isMain && !w.locked && normalizePath(wt) !== normalizePath(repoPath);
 }
 
 interface Saved { linkId: number; dir: string; patchBytes: number; hadUnpushed: boolean }
@@ -241,9 +248,7 @@ export async function archiveWorkItem(ctx: AppContext, item: WorkItem, body: Arc
     outLinks.push(entry);
 
     // Re-check immediately before deleting: still a registered, unlocked, linked (non-main) worktree.
-    const list = await git(ctx, p.repoPath, ['worktree', 'list', '--porcelain']);
-    const w = list.exitCode === 0 ? parseWorktreeList(list.stdout).find((x) => normalizePath(x.path) === normalizePath(wt)) : undefined;
-    if (!w || w.isMain || w.locked || normalizePath(wt) === normalizePath(p.repoPath)) {
+    if (!(await isRemovable(ctx, p.repoPath, wt))) {
       results.push({ linkId: p.linkId, step: 'remove worktree', ok: false, detail: 'Refused: the path is no longer a removable linked worktree.' });
       throw partial(results, dir);
     }
