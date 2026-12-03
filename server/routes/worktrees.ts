@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { AttachWorktreeBody, DeleteWorktreeBody, BranchList, CreateWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
+import { AttachWorktreeBody, BranchList, CreateWorktreeBody, DeleteWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { ExecError } from '../exec.ts';
 import { buildLaunch, isDirectory } from '../launch.ts';

@@ -13,7 +13,7 @@ async function liveLink(ctx: AppContext, linkId: number): Promise<Link> {
   return all.find((l) => l.id === linkId)!;
 }
 
-async function build(ctx: AppContext, linkId: number): Promise<DeleteWorktreePlan> {
+export async function buildDeleteWorktreePlan(ctx: AppContext, linkId: number): Promise<DeleteWorktreePlan> {
   const link = await liveLink(ctx, linkId);
   const f = await factsFor(ctx, link);
   const p = f.plan;
@@ -36,10 +36,8 @@ async function build(ctx: AppContext, linkId: number): Promise<DeleteWorktreePla
   };
 }
 
-export const buildDeleteWorktreePlan = build;
-
 export async function deleteWorktree(ctx: AppContext, linkId: number, body: DeleteWorktreeBody): Promise<void> {
-  const plan = await build(ctx, linkId);
+  const plan = await buildDeleteWorktreePlan(ctx, linkId);
   if (plan.planHash !== body.planHash) {
     throw new WorktreeError('plan_changed', 'The worktree changed since you opened the confirmation screen. Review the updated plan and confirm again. Nothing was changed.', 409);
   }
