@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { CreateQueueResponse, QueueList, QueueView } from '@shared/schemas';
+import { CreateQueueResponse, InboxResponse, QueueList, QueueView, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -102,6 +102,66 @@ export function QueuesPage() {
   );
 }
 
+function AddToQueue({ queueId, onAdd, pending }: { queueId: number; onAdd: (source: { workItemId: number } | { ticketKey: string }) => void; pending: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const items = useQuery({ queryKey: ['work-items'], queryFn: () => apiGet('/api/work-items', WorkItemList), enabled: open });
+  const inbox = useQuery({ queryKey: ['inbox'], queryFn: () => apiGet('/api/inbox', InboxResponse), enabled: open });
+  const queued = useQuery({
+    queryKey: ['queues', 'membership', queueId],
+    queryFn: async () => {
+      const [a, f] = await Promise.all([apiGet('/api/queues?state=active', QueueList), apiGet('/api/queues?state=finished', QueueList)]);
+      return new Set([...a, ...f].flatMap((q) => q.items.map((i) => i.id)));
+    },
+    enabled: open,
+  });
+
+  if (!open) return <Button onClick={() => setOpen(true)}>Add</Button>;
+
+  const term = search.trim().toLowerCase();
+  const match = (...parts: string[]) => !term || parts.some((p) => p.toLowerCase().includes(term));
+  const workItems = (items.data ?? []).filter((i) => i.status !== 'Archived' && !queued.data?.has(i.id) && match(i.key, i.title));
+  const workKeys = new Set((items.data ?? []).map((i) => i.key));
+  const tickets = (inbox.data?.tickets ?? []).filter((t) => !workKeys.has(t.key) && match(t.key, t.summary));
+
+  return (
+    <div role="dialog" aria-label="Add to Queue" className="grid w-full gap-3 rounded-[var(--radius)] border border-border p-4">
+      <div className="flex gap-2">
+        <Input aria-label="Search" placeholder="Search Work Items and Tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Button variant="ghost" onClick={() => { setOpen(false); setSearch(''); }}>Close</Button>
+      </div>
+      <div className="max-h-72 space-y-3 overflow-auto">
+        <section aria-label="Work Items">
+          <h2 className="text-sm font-medium">Work Items</h2>
+          {workItems.length === 0 && <p className="text-sm text-muted-foreground">No matching Work Items.</p>}
+          <ul>
+            {workItems.map((i) => (
+              <li key={i.id} className="flex items-baseline gap-3 py-1">
+                <span className="font-mono text-sm">{i.key}</span>
+                <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                <Button variant="ghost" disabled={pending} aria-label={`Add ${i.key}`} onClick={() => onAdd({ workItemId: i.id })}>Add</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section aria-label="Inbox Tickets">
+          <h2 className="text-sm font-medium">Inbox Tickets</h2>
+          {tickets.length === 0 && <p className="text-sm text-muted-foreground">No matching Tickets.</p>}
+          <ul>
+            {tickets.map((t) => (
+              <li key={t.key} className="flex items-baseline gap-3 py-1">
+                <span className="font-mono text-sm">{t.key}</span>
+                <span className="min-w-0 flex-1 truncate">{t.summary}</span>
+                <Button variant="ghost" disabled={pending} aria-label={`Add ${t.key}`} onClick={() => onAdd({ ticketKey: t.key })}>Add</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 export function QueueDetailPage({ id, rejected }: { id: string; rejected: Rejected }) {
   const [banner, setBanner] = useState<Rejected>(rejected);
   const qc = useQueryClient();
@@ -120,16 +180,30 @@ export function QueueDetailPage({ id, rejected }: { id: string; rejected: Reject
     onError: (e) => setActionError(e.message),
   });
 
+  const add = useMutation({
+    mutationFn: (source: { workItemId: number } | { ticketKey: string }) => apiSend('POST', `/api/queues/${id}/items`, source, QueueView),
+    onSuccess: () => {
+      setActionError(null);
+      void qc.invalidateQueries({ queryKey: ['queues'] });
+      void qc.invalidateQueries({ queryKey: ['work-items'] });
+      void qc.invalidateQueries({ queryKey: ['inbox'] });
+    },
+    onError: (e) => setActionError(e.message),
+  });
+
   if (queue.isError) return <p role="alert" className="text-destructive">{queue.error.message}</p>;
   if (!queue.data) return <p role="status" className="text-muted-foreground">Loading…</p>;
   const q = queue.data;
 
   return (
     <div className="space-y-4">
-      <div>
-        <Link to="/queues" className="text-sm underline">All Queues</Link>
-        <h1 className="text-xl font-semibold">{q.name}</h1>
-        <p className="text-sm text-muted-foreground">{doneCount(q)} of {q.items.length} Done{q.finishedAt ? ' · finished' : ''}</p>
+      <div className="flex items-start gap-3">
+        <div className="flex-1">
+          <Link to="/queues" className="text-sm underline">All Queues</Link>
+          <h1 className="text-xl font-semibold">{q.name}</h1>
+          <p className="text-sm text-muted-foreground">{doneCount(q)} of {q.items.length} Done{q.finishedAt ? ' · finished' : ''}</p>
+        </div>
+        {!q.finishedAt && <AddToQueue queueId={q.id} pending={add.isPending} onAdd={(s) => add.mutate(s)} />}
       </div>
       {banner.length > 0 && (
         <div role="alert" className="space-y-2 rounded-[var(--radius)] border border-destructive p-3 text-sm">

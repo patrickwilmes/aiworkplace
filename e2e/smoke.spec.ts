@@ -492,6 +492,25 @@ test('defers and removes Queue items without confirmation', async ({ page }) => 
   await expect(items.filter({ hasText: 'QD-3' })).toHaveCount(0);
 });
 
+test('adds an existing Work Item to a Queue through the picker', async ({ page }) => {
+  await page.goto('/queues');
+  expect((await page.request.post('/api/work-items', { data: { key: 'QA-2', title: 'Loose item', status: 'Inbox' } })).ok()).toBe(true);
+  for (const entries of ['QA-1 | Already queued', 'QA-3 | Target Queue']) {
+    await page.getByRole('button', { name: 'New Queue' }).click();
+    const form = page.getByRole('form', { name: 'New Queue' });
+    await form.getByLabel('Entries').fill(entries);
+    await form.getByRole('button', { name: 'Create Queue' }).click();
+    await page.getByRole('link', { name: 'All Queues' }).click();
+  }
+  await page.getByRole('link', { name: /^Queue \d{4}-\d{2}-\d{2}$/ }).last().click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Add to Queue' });
+  await picker.getByLabel('Search').fill('QA-');
+  await expect(picker.getByRole('button', { name: 'Add QA-1' })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Add QA-2' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'QA-2' })).toHaveCount(1);
+});
+
 test('opens an empty Queue when every line is rejected', async ({ page }) => {
   await page.goto('/queues');
   await page.getByRole('button', { name: 'New Queue' }).click();
