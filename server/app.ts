@@ -30,6 +30,8 @@ import { blockedBody, decideTransition, needsAcknowledgementBody } from './trans
 import { registerArchiveRoutes } from './routes/archive.ts';
 import { clearDeferred, settleQueueOf, specifyingBlock } from './queues.ts';
 import { registerQueueRoutes } from './routes/queues.ts';
+import { registerSprintRoutes } from './routes/sprints.ts';
+import { activeSprint } from './sprints.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
 import { checkSetup } from './setup.ts';
@@ -166,6 +168,12 @@ export async function buildApp(opts: AppOptions) {
           workItems: stuck.map((i) => ({ id: i.id, key: i.key, title: i.title })),
         });
       }
+    }
+    if (!parsed.data.sprintReviewEnabled && activeSprint(ctx.db)) {
+      return reply.code(409).send({
+        error: 'sprint_active',
+        message: 'Cannot switch off Sprint Review while a Sprint is active. End the Sprint first.',
+      });
     }
     ctx.config.save({ ...parsed.data, checklists: ctx.config.load().checklists });
     ctx.hub.publish({ type: 'settings' });
@@ -603,6 +611,7 @@ export async function buildApp(opts: AppOptions) {
   registerChangesRoutes(app, ctx);
   registerArchiveRoutes(app, ctx);
   registerQueueRoutes(app, ctx);
+  registerSprintRoutes(app, ctx);
   app.get('/api/attention', async () => computeAttention(ctx));
   // Suggestions only: nothing here ever changes a Work Item's status.
   app.get('/api/work-items/:id/derived', async (req, reply) => {

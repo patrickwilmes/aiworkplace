@@ -5,12 +5,13 @@ import {
   Link, Outlet, useLocation, RouterProvider, createRootRoute, createRoute, createRouter,
 } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { HealthResponse, type CreateQueueResponse } from '@shared/schemas';
+import { CurrentSprintResponse, HealthResponse, type CreateQueueResponse } from '@shared/schemas';
 import { apiGet } from './lib/api';
 import { FeedbackBubble } from './components/feedback';
 import { ThemeToggle } from './components/theme-toggle';
 import { useKeyboardShortcuts } from './lib/shortcuts';
 import { useLiveUpdates } from './lib/live';
+import { DashboardPage } from './routes/dashboard';
 import { InboxPage } from './routes/inbox';
 import { QueueDetailPage, QueuesPage } from './routes/queues';
 import { RepositoriesPage } from './routes/repositories';
@@ -35,6 +36,7 @@ function ServerBanner() {
 }
 
 function Root() {
+  const sprint = useQuery({ queryKey: ['sprints', 'current'], queryFn: () => apiGet('/api/sprints/current', CurrentSprintResponse) });
   useLiveUpdates();
   useKeyboardShortcuts();
   return (
@@ -47,6 +49,9 @@ function Root() {
         <nav aria-label="Main" className="mx-auto flex max-w-4xl flex-wrap items-center gap-1 px-4 py-2">
           <span className="mr-3 font-semibold">AI Workplace</span>
           <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }} activeOptions={{ exact: true }}>Work Items</Link>
+          {sprint.data?.enabled && (
+            <Link to="/dashboard" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Dashboard</Link>
+          )}
           <Link to="/inbox" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Inbox</Link>
           <Link to="/queues" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Queues</Link>
           <Link to="/repositories" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Repositories</Link>
@@ -97,6 +102,7 @@ const detailRoute = createRoute({
     return <WorkItemDetailPage key={id} id={id} />;
   },
 });
+const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: DashboardPage });
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: InboxPage });
 const queuesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/queues', component: QueuesPage });
 const queueDetailRoute = createRoute({
@@ -122,7 +128,7 @@ const worktreeRoute = createRoute({
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, inboxRoute, queuesRoute, queueDetailRoute, reposRoute, settingsRoute, setupRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, dashboardRoute, inboxRoute, queuesRoute, queueDetailRoute, reposRoute, settingsRoute, setupRoute]),
   defaultErrorComponent: RouteError,
   defaultNotFoundComponent: NotFound,
   defaultPendingComponent: Pending,

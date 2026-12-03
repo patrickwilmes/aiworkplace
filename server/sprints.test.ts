@@ -1,0 +1,93 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { HOST, testApp } from './testutil.ts';
+
+let close: (() => Promise<unknown>) | undefined;
+afterEach(async () => close?.());
+const boot = async () => {
+  const t = await testApp();
+  close = () => t.app.close();
+  return t.app;
+};
+type App = Awaited<ReturnType<typeof boot>>;
+
+const setReview = async (app: App, on: boolean) => {
+  const current = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+  return app.inject({
+    method: 'PUT', url: '/api/settings', headers: HOST,
+    payload: { ...current, jiraTokenSet: undefined, feedbackTokenSet: undefined, sprintReviewEnabled: on },
+  });
+};
+const start = (app: App, payload: Record<string, unknown> = {}) =>
+  app.inject({ method: 'POST', url: '/api/sprints', headers: HOST, payload });
+const end = (app: App) => app.inject({ method: 'POST', url: '/api/sprints/current/end', headers: HOST });
+const current = async (app: App) => (await app.inject({ method: 'GET', url: '/api/sprints/current', headers: HOST })).json();
+
+describe('Sprint Review toggle', () => {
+  it('is off by default and can be switched on and off', async () => {
+    const app = await boot();
+    const s = (await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    expect(s.sprintReviewEnabled).toBe(false);
+    expect((await setReview(app, true)).json().sprintReviewEnabled).toBe(true);
+    expect((await setReview(app, false)).json().sprintReviewEnabled).toBe(false);
+  });
+
+  it('cannot be switched off while a Sprint is active', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    expect((await start(app)).statusCode).toBe(201);
+    const res = await setReview(app, false);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('sprint_active');
+    await end(app);
+    expect((await setReview(app, false)).statusCode).toBe(200);
+  });
+});
+
+describe('starting and ending a Sprint', () => {
+  it('refuses to start while Sprint Review is off', async () => {
+    const app = await boot();
+    const res = await start(app);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('sprint_review_off');
+  });
+
+  it('starts with a date-range default name or a given name', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    const unnamed = (await start(app)).json();
+    expect(unnamed.name).toMatch(/^[A-Z][a-z]{2} \d{1,2}( – [A-Z][a-z]{2} \d{1,2})?$/);
+    expect(unnamed.endedAt).toBeNull();
+    await end(app);
+    const named = (await start(app, { name: '  Demo prep ' })).json();
+    expect(named.name).toBe('Demo prep');
+  });
+
+  it('allows only one active Sprint', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    expect((await start(app)).statusCode).toBe(201);
+    const second = await start(app);
+    expect(second.statusCode).toBe(409);
+    expect(second.json().error).toBe('sprint_active');
+  });
+
+  it('ends the active Sprint and rejects ending when none is active', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    expect((await end(app)).statusCode).toBe(404);
+    await start(app);
+    expect((await current(app)).active.endedAt).toBeNull();
+    const ended = await end(app);
+    expect(ended.statusCode).toBe(200);
+    expect(ended.json().endedAt).toEqual(expect.any(Number));
+    const after = await current(app);
+    expect(after.active).toBeNull();
+    expect(after.hasSprints).toBe(true);
+  });
+
+  it('reports an empty state when there are no Sprints', async () => {
+    const app = await boot();
+    await setReview(app, true);
+    expect(await current(app)).toEqual({ enabled: true, active: null, hasSprints: false });
+  });
+});

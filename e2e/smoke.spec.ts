@@ -555,6 +555,36 @@ test('opens an empty Queue when every line is rejected', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('E2E-1 | Clash');
 });
 
+test('starts and ends a Sprint from the Dashboard', async ({ page }) => {
+  await page.goto('/settings');
+  const mainNav = page.getByRole('navigation', { name: 'Main' });
+  await expect(mainNav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
+  await page.getByLabel(/Sprint Review/).check();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+
+  await nav(page, 'Dashboard');
+  await expect(page.getByText(/Sprint Review lets you/)).toBeVisible();
+  await page.getByLabel('Name (optional)').fill('Demo sprint');
+  await page.getByRole('button', { name: 'Start Sprint' }).click();
+  await expect(page.getByRole('status')).toContainText('Demo sprint');
+
+  await page.goto('/settings');
+  await page.getByLabel(/Sprint Review/).uncheck();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByRole('alert')).toContainText('End the Sprint first');
+
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: 'End Sprint' }).click();
+  await expect(page.getByRole('button', { name: 'Start Sprint' })).toBeVisible();
+
+  await nav(page, 'Settings');
+  await page.getByLabel(/Sprint Review/).uncheck();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(mainNav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
+});
+
 test('says so when the server goes away', async ({ page }) => {
   await page.goto('/');
   await page.route('**/api/health', (r) => r.abort());

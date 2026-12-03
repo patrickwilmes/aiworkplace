@@ -56,6 +56,8 @@ export const Settings = z.object({
   pollIntervalMinutes: z.number().int().min(1).max(120),
   /** Switches the optional Awaiting Deploy Status (after Testing) on or off. */
   awaitingDeployEnabled: z.boolean(),
+  /** Opt-in Sprint Review mode: adds the Dashboard. Cannot be switched off while a Sprint is active. */
+  sprintReviewEnabled: z.boolean().default(false),
   /** Status Checklist templates per Status (never Archived). Edited only via the checklist endpoint. */
   checklists: z.record(z.string(), z.array(z.object({ id: z.string().min(1), text: z.string().min(1) }))).default({}),
 });
@@ -891,3 +893,22 @@ export const CreateQueueResponse = z.object({
   rejected: z.array(z.object({ line: z.number().int(), text: z.string(), message: z.string() })),
 });
 export type CreateQueueResponse = z.infer<typeof CreateQueueResponse>;
+
+// ---------- Sprint Review ----------
+
+export const SprintView = z.object({
+  id: z.number(),
+  name: z.string(),
+  startedAt: z.number(),
+  endedAt: z.number().nullable(),
+});
+export type SprintView = z.infer<typeof SprintView>;
+
+export const CurrentSprintResponse = z.object({
+  enabled: z.boolean(),
+  active: SprintView.nullable(),
+  hasSprints: z.boolean(),
+});
+export type CurrentSprintResponse = z.infer<typeof CurrentSprintResponse>;
+
+export const StartSprintBody = z.object({ name: z.string().trim().max(120).optional() });

@@ -115,7 +115,7 @@ export function SettingsPage() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const save = useMutation({
     mutationFn: (body: unknown) => apiSend('PUT', '/api/settings', body, SettingsResponse),
-    onSuccess: () => { setMessage({ ok: true, text: 'Saved.' }); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); },
+    onSuccess: () => { setMessage({ ok: true, text: 'Saved.' }); void qc.invalidateQueries({ queryKey: ['sprints'] }); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['setup'] }); },
     onError: (e) => setMessage({ ok: false, text: e.message }),
   });
 
@@ -139,6 +139,7 @@ export function SettingsPage() {
       stalenessDays: Number(f.get('stalenessDays')),
       pollIntervalMinutes: Number(f.get('pollIntervalMinutes')),
       awaitingDeployEnabled: f.get('awaitingDeployEnabled') === 'on',
+      sprintReviewEnabled: f.get('sprintReviewEnabled') === 'on',
     });
     if (!parsed.success) return setMessage({ ok: false, text: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     save.mutate(parsed.data);
@@ -184,6 +185,10 @@ export function SettingsPage() {
         <label className="flex items-center gap-2 text-sm">
           <input name="awaitingDeployEnabled" type="checkbox" defaultChecked={data.awaitingDeployEnabled} />
           Use the Awaiting Deploy Status (after Testing)
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input name="sprintReviewEnabled" type="checkbox" defaultChecked={data.sprintReviewEnabled} />
+          Sprint Review: adds a Dashboard and replaces manual Archive
         </label>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={save.isPending}>Save settings</Button>
