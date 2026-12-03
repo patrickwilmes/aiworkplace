@@ -22,6 +22,7 @@ export function defaultSettings(): Settings {
     stalenessDays: 3,
     pollIntervalMinutes: 5,
     awaitingDeployEnabled: false,
+    sprintReviewEnabled: false,
     checklists: {},
   };
 }

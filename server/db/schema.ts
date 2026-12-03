@@ -149,3 +149,12 @@ export const queueItems = sqliteTable('queue_items', {
   position: integer('position').notNull(),
   deferred: integer('deferred', { mode: 'boolean' }).notNull().default(false),
 });
+
+/** A period the user starts and ends by hand. At most one has no endedAt. */
+export const sprints = sqliteTable('sprints', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  /** Null means the name is derived from the date range. */
+  name: text('name'),
+  startedAt: integer('started_at').notNull(),
+  endedAt: integer('ended_at'),
+});
