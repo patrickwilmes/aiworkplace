@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { AttachWorktreeBody, BranchList, CreateWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
+import { AttachWorktreeBody, BranchList, CreateWorktreeBody, DeleteWorktreeBody, LaunchBody, Link, LinkList } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
 import { ExecError } from '../exec.ts';
 import { buildLaunch, isDirectory } from '../launch.ts';
 import { links } from '../db/schema.ts';
 import { eq } from 'drizzle-orm';
+import { buildDeleteWorktreePlan, deleteWorktree } from '../deleteWorktree.ts';
 import { getWorkItem } from '../workItems.ts';
 import { attachWorktree, createWorktree, deleteLink, listBranches, listLinks, WorktreeError } from '../worktrees.ts';
 
@@ -79,6 +80,36 @@ export function registerWorktreeRoutes(app: FastifyInstance, ctx: AppContext): v
   app.delete('/api/links/:linkId', async (req, reply) => {
     if (!deleteLink(ctx.db, Number((req.params as { linkId: string }).linkId))) {
       return reply.code(404).send({ error: 'not_found', message: 'Link not found' });
+    }
+    ctx.hub.publish({ type: 'work-items' });
+    return reply.code(204).send();
+  });
+
+  // Delete Worktree: removes one worktree's folder only. Branches, the Link and the Status stay.
+  const linkRow = (req: { params: unknown }) =>
+    ctx.db.db.select().from(links).where(eq(links.id, Number((req.params as { linkId: string }).linkId))).get();
+  const archivedLink = (workItemId: number) => getWorkItem(ctx.db, workItemId)?.status === 'Archived';
+
+  app.get('/api/links/:linkId/delete-worktree-plan', async (req, reply) => {
+    const row = linkRow(req);
+    if (!row) return reply.code(404).send({ error: 'not_found', message: 'Link not found' });
+    if (archivedLink(row.workItemId)) return reply.code(409).send({ error: 'archived', message: 'This Work Item is archived and read-only.' });
+    try {
+      return await buildDeleteWorktreePlan(ctx, row.id);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  app.post('/api/links/:linkId/delete-worktree', async (req, reply) => {
+    const row = linkRow(req);
+    if (!row) return reply.code(404).send({ error: 'not_found', message: 'Link not found' });
+    const parsed = DeleteWorktreeBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'confirmation_required', message: `Deleting a worktree needs the plan hash. ${z.prettifyError(parsed.error)}` });
+    try {
+      await deleteWorktree(ctx, row.id, parsed.data);
+    } catch (e) {
+      return fail(reply, e);
     }
     ctx.hub.publish({ type: 'work-items' });
     return reply.code(204).send();

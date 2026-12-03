@@ -1,0 +1,107 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { bootLinked, cleanupFixtures, fixture, git } from './gitfixture.ts';
+
+afterAll(cleanupFixtures);
+
+type Booted = Awaited<ReturnType<typeof bootLinked>>;
+const plan = async (t: Booted) => (await t.call('GET', `${t.base}/delete-worktree-plan`)).json();
+const del = (t: Booted, p: { planHash: string }) => t.call('POST', `${t.base}/delete-worktree`, { planHash: p.planHash });
+
+describe('Delete Worktree', () => {
+  it.each(['Inbox', 'In progress', 'In review', 'Done'])('deletes a clean worktree at %s and keeps everything else', async (status) => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    await t.call('PATCH', `/api/work-items/${t.wi.id}`, { status });
+    const remoteBefore = await git(f.origin, 'branch', '--list');
+    const res = await del(t, await plan(t));
+    expect(res.statusCode).toBe(204);
+    expect(fs.existsSync(f.wt)).toBe(false);
+    expect(await git(f.repo, 'branch', '--list', 'feat')).toContain('feat');
+    expect(await git(f.origin, 'branch', '--list')).toBe(remoteBefore);
+    expect((await t.call('GET', `/api/work-items/${t.wi.id}`)).json().status).toBe(status);
+    const [l] = (await t.call('GET', `/api/work-items/${t.wi.id}/links`)).json();
+    expect(l).toMatchObject({ id: t.link.id, branch: 'feat', worktreePath: null, state: 'ok', reason: null });
+    await t.app.close();
+  });
+
+  it('refuses a stale plan hash and changes nothing', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    const p = await plan(t);
+    fs.writeFileSync(path.join(f.wt, 'new.txt'), 'x');
+    const res = await del(t, p);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('plan_changed');
+    expect(fs.existsSync(f.wt)).toBe(true);
+    await t.app.close();
+  });
+
+  it('refuses uncommitted changes', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    fs.writeFileSync(path.join(f.wt, 'new.txt'), 'x');
+    const res = await del(t, await plan(t));
+    expect(res.statusCode).toBe(409);
+    expect(fs.existsSync(f.wt)).toBe(true);
+    await t.app.close();
+  });
+
+  it('refuses a locked worktree', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    await git(f.repo, 'worktree', 'lock', f.wt);
+    const res = await del(t, await plan(t));
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toMatch(/locked/);
+    expect(fs.existsSync(f.wt)).toBe(true);
+    await t.app.close();
+  });
+
+  it('refuses the main checkout', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    const wi = (await t.call('POST', '/api/work-items', { key: 'K-2', title: 'other' })).json();
+    const row = t.app.ctx.db.sqlite.prepare('insert into links (work_item_id, repo_path, branch, worktree_path, created_at) values (?, ?, ?, ?, ?) returning id')
+      .get(wi.id, f.repo, 'main', f.repo, Date.now()) as { id: number };
+    const p = (await t.call('GET', `/api/links/${row.id}/delete-worktree-plan`)).json();
+    expect(p.blockers.join(' ')).toMatch(/main checkout/);
+    const res = await t.call('POST', `/api/links/${row.id}/delete-worktree`, { planHash: p.planHash });
+    expect(res.statusCode).toBe(409);
+    expect(fs.existsSync(f.repo)).toBe(true);
+    await t.app.close();
+  });
+
+  it('refuses a path that git does not register', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    const p = await plan(t);
+    t.app.ctx.db.sqlite.prepare('update links set worktree_path = ? where id = ?').run(path.join(f.projects, 'stray'), t.link.id);
+    fs.mkdirSync(path.join(f.projects, 'stray'));
+    const res = await del(t, p);
+    expect(res.statusCode).toBe(409);
+    expect(fs.existsSync(path.join(f.projects, 'stray'))).toBe(true);
+    expect(fs.existsSync(f.wt)).toBe(true);
+    await t.app.close();
+  });
+
+  it('refuses an Archived Work Item and a worktree-less Link', async () => {
+    const f = await fixture();
+    const t = await bootLinked(f);
+    const p = await plan(t);
+    t.app.ctx.db.sqlite.prepare("update work_items set status = 'Archived' where id = ?").run(t.wi.id);
+    expect((await del(t, p)).statusCode).toBe(409);
+    expect((await t.call('GET', `${t.base}/delete-worktree-plan`)).statusCode).toBe(409);
+    expect(fs.existsSync(f.wt)).toBe(true);
+    await t.app.close();
+
+    const g = await fixture();
+    const u = await bootLinked(g);
+    await del(u, await plan(u));
+    const again = await u.call('GET', `${u.base}/delete-worktree-plan`);
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error).toBe('no_worktree');
+    await u.app.close();
+  });
+});
