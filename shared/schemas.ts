@@ -919,25 +919,6 @@ export type SprintMembersResponse = z.infer<typeof SprintMembersResponse>;
 
 export const StartSprintBody = z.object({ name: z.string().trim().max(120).optional() });
 
-export const DashboardItem = z.object({
-  id: z.number(),
-  key: z.string(),
-  title: z.string(),
-  status: WorkItemStatus,
-  /** Added to the Sprint by hand. */
-  explicit: z.boolean(),
-});
-export type DashboardItem = z.infer<typeof DashboardItem>;
-
-export const DashboardView = z.object({
-  sprint: SprintView,
-  /** Work Items that moved to Done during the Sprint. */
-  done: z.array(DashboardItem),
-  /** The remaining members by current Status, in demo order. */
-  groups: z.array(z.object({ status: WorkItemStatus, items: z.array(DashboardItem) })),
-});
-export type DashboardView = z.infer<typeof DashboardView>;
-
 // ---------- Sprint Work Item detail (PRD #97) ----------
 
 export const DetailMergeRequest = z.object({
@@ -963,9 +944,47 @@ export const GenerateDescriptionResult = z.union([
 ]);
 export type GenerateDescriptionResult = z.infer<typeof GenerateDescriptionResult>;
 
+export const DashboardItem = z.object({
+  id: z.number(),
+  key: z.string(),
+  title: z.string(),
+  status: WorkItemStatus,
+  /** Added to the Sprint by hand. */
+  explicit: z.boolean(),
+  /** Only on Snapshot items: the description and Merge Requests as frozen at End. */
+  frozen: z.object({ description: WorkItemDescription, mergeRequests: z.array(DetailMergeRequest) }).optional(),
+});
+export type DashboardItem = z.infer<typeof DashboardItem>;
+
+export const DashboardView = z.object({
+  sprint: SprintView,
+  /** Work Items that moved to Done during the Sprint. */
+  done: z.array(DashboardItem),
+  /** The remaining members by current Status, in demo order. */
+  groups: z.array(z.object({ status: WorkItemStatus, items: z.array(DashboardItem) })),
+});
+export type DashboardView = z.infer<typeof DashboardView>;
+
 export const WorkItemDetail = z.object({
   description: WorkItemDescription,
   references: ReferenceList,
   mergeRequests: z.array(DetailMergeRequest),
 });
 export type WorkItemDetail = z.infer<typeof WorkItemDetail>;
+
+/** One entry of the Dashboard dropdown: the live Current Sprint or a stored Snapshot. */
+export const DashboardOption = z.object({
+  kind: z.enum(['current', 'snapshot']),
+  /** The Sprint id. */
+  id: z.number(),
+  name: z.string(),
+});
+export type DashboardOption = z.infer<typeof DashboardOption>;
+
+export const DashboardResponse = z.object({
+  /** Current Sprint (only while active) first, then Snapshots newest first. */
+  options: z.array(DashboardOption),
+  selected: DashboardOption.nullable(),
+  view: DashboardView.nullable(),
+});
+export type DashboardResponse = z.infer<typeof DashboardResponse>;
