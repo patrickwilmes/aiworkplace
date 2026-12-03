@@ -116,7 +116,7 @@ export async function buildApp(opts: AppOptions) {
     feedbackFetch: opts.feedbackFetch,
     appRoot: opts.appRoot ?? path.resolve(import.meta.dirname, '..'),
   } as AppContext;
-  ctx.pulls = new PullTracker(ctx.ollama);
+  ctx.pulls = new PullTracker(ctx.ollama, (r) => ctx.hub.publish({ type: 'ollama-pull-finished', data: r }));
   ctx.archiveRoot = opts.archiveRoot ?? path.join(os.homedir(), '.aiworkplace', 'archive');
   ctx.statusCache = new StatusCache(runner);
   ctx.baseRefs = new BaseRefResolver(runner);
