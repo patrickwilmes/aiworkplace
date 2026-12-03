@@ -46,11 +46,12 @@ describe('Daily Agenda switch', () => {
 
 describe('Generate a Daily Agenda', () => {
   const HOUR = 3_600_000;
-  const fake = (mode: 'ok' | 'down' = 'ok') => {
-    const f: OllamaClient & { mode: typeof mode; requests: OllamaRequest[] } = {
-      mode, requests: [],
+  const fake = (mode: 'ok' | 'down' | 'slow' = 'ok') => {
+    const f: OllamaClient & { mode: typeof mode; requests: OllamaRequest[]; release: () => void; gate: Promise<void> } = {
+      mode, requests: [], release: () => {}, gate: Promise.resolve(),
       async generate(req) {
         f.requests.push(req);
+        if (f.mode === 'slow') await f.gate;
         if (f.mode === 'down') throw new Error('ECONNREFUSED');
         return '- I did something';
       },
@@ -71,8 +72,26 @@ describe('Generate a Daily Agenda', () => {
     app.ctx.db.sqlite.prepare('update work_item_changes set at = ? where work_item_id = ?').run(at, w.id);
     return w;
   };
-  const gen = (app: App, payload: Record<string, unknown> = {}) =>
+  const start = (app: App, payload: Record<string, unknown> = {}) =>
     app.inject({ method: 'POST', url: '/api/daily-agenda/generate', headers: HOST, payload });
+  const status = async (app: App) => (await app.inject({ method: 'GET', url: '/api/daily-agenda/status', headers: HOST })).json();
+  const settle = async (app: App) => {
+    for (let i = 0; i < 200; i++) {
+      const s = await status(app);
+      if (!s.running) return s;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error('run did not finish');
+  };
+  /** Starts a run, waits for it and reports the outcome with the stored Agenda. */
+  const gen = async (app: App, payload: Record<string, unknown> = {}) => {
+    const res = await start(app, payload);
+    if (res.json().state !== 'started') return { statusCode: res.statusCode, json: () => res.json() };
+    const s = await settle(app);
+    if (s.error) return { statusCode: 502, json: () => ({ message: s.error }) };
+    const agenda = (await app.inject({ method: 'GET', url: '/api/daily-agenda', headers: HOST })).json().agenda;
+    return { statusCode: 200, json: () => ({ state: 'generated', agenda }) };
+  };
   const read = async (app: App) => (await app.inject({ method: 'GET', url: '/api/daily-agenda', headers: HOST })).json().agenda;
 
   it('includes the 23h item and Archived ones but not the 25h item, with code-made headings', async () => {
@@ -121,6 +140,38 @@ describe('Generate a Daily Agenda', () => {
     const res = await gen(app);
     expect(res.statusCode).toBe(502);
     expect(res.json().message).toContain('not available');
+    expect(await read(app)).toEqual(good);
+  });
+
+  it('runs in the background with progress, rejects a second start and stores the Agenda when finished', async () => {
+    const { app, ollama } = await bootWith();
+    await item(app, 'A-1', 1);
+    await item(app, 'B-1', 2);
+    ollama.mode = 'slow';
+    let release!: () => void;
+    ollama.gate = new Promise<void>((r) => { release = r; });
+    const res = await start(app);
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ state: 'started', total: 2 });
+    expect(await status(app)).toMatchObject({ running: true, completed: 0, total: 2, error: null });
+    const second = await start(app);
+    expect(second.statusCode).toBe(409);
+    expect(await read(app)).toBeNull();
+    release();
+    const done = await settle(app);
+    expect(done).toMatchObject({ running: false, completed: 2, total: 2, error: null });
+    expect((await read(app)).text).toContain('## A-1');
+  });
+
+  it('records a whole-run failure in the status and keeps the previous Agenda', async () => {
+    const { app, ollama } = await bootWith();
+    await item(app, 'A-1', 1);
+    await gen(app);
+    const good = await read(app);
+    ollama.mode = 'down';
+    expect((await start(app)).statusCode).toBe(202);
+    const s = await settle(app);
+    expect(s.error).toContain('not available');
     expect(await read(app)).toEqual(good);
   });
 });

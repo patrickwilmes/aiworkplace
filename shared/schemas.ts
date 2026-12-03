@@ -1032,7 +1032,16 @@ export type AgendaResponse = z.infer<typeof AgendaResponse>;
 export const GenerateAgendaBody = z.object({ model: z.string().min(1).optional() });
 
 export const GenerateAgendaResult = z.union([
-  z.object({ state: z.literal('generated'), agenda: StoredAgenda }),
+  z.object({ state: z.literal('started'), total: z.number() }),
   z.object({ state: z.literal('nothing_changed') }),
 ]);
 export type GenerateAgendaResult = z.infer<typeof GenerateAgendaResult>;
+
+/** Progress of the in-memory generation run; `error` is set when the last run failed as a whole. */
+export const AgendaStatus = z.object({
+  running: z.boolean(),
+  completed: z.number(),
+  total: z.number(),
+  error: z.string().nullable(),
+});
+export type AgendaStatus = z.infer<typeof AgendaStatus>;
