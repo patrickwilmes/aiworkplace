@@ -163,6 +163,15 @@ export async function buildApp(opts: AppOptions) {
     SettingsResponse.parse({ ...ctx.config.load(), jiraTokenSet: await ctx.secrets.has(JIRA_TOKEN), feedbackTokenSet: await ctx.secrets.has(FEEDBACK_TOKEN) });
 
   app.get('/api/settings', settingsResponse);
+  app.get('/api/ollama/models', async (req, reply) => {
+    const q = (req.query as { host?: unknown }).host;
+    const host = (typeof q === 'string' && q.trim()) || ctx.config.load().ollamaHost;
+    try {
+      return { models: [...(await ctx.ollama.listModels(host))].sort((a, b) => a.localeCompare(b)) };
+    } catch (e) {
+      return reply.code(502).send({ error: 'ollama_unavailable', message: e instanceof Error ? e.message : 'Ollama is unreachable' });
+    }
+  });
   app.put('/api/settings', async (req, reply) => {
     const parsed = Settings.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_settings', message: z.prettifyError(parsed.error) });
