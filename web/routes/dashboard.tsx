@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CurrentSprintResponse, DashboardItem, GenerateDescriptionResult, DashboardView, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
+import { CurrentSprintResponse, DashboardItem, DashboardView, GenerateDescriptionResult, SprintView, WorkItemDetail, WorkItemList } from '@shared/schemas';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';

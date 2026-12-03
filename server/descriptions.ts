@@ -90,7 +90,7 @@ export async function generateDescription(ctx: AppContext, workItemId: number, s
   let text: string;
   try {
     text = (await ctx.ollama.generate({ host: ollamaHost, model: ollamaModel, prompt })).trim();
-    if (!text) throw new Error('empty');
+    if (!text) throw new Error('Model returned an empty description');
   } catch {
     return { state: 'unavailable', message: 'The local model is not available right now. Try again later.' };
   }
