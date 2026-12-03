@@ -85,6 +85,13 @@
       "when": 1796276935932,
       "tag": "0011_fine_starbolt",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796277478043,
+      "tag": "0012_loving_forgotten_one",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { AddQueueItemBody, CreateQueueBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
-import { addToQueue, createQueue, listQueues, queueView } from '../queues.ts';
+import { addToQueue, createQueue, deferQueueItem, listQueues, queueView, removeFromQueue } from '../queues.ts';
 
 export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/queues', async () => listQueues(ctx.db));
@@ -29,4 +29,14 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext): void
     ctx.hub.publish({ type: 'inbox' });
     return reply.code(201).send(result.queue);
   });
+
+  const editRoute = (fn: typeof deferQueueItem) => async (req: { params: unknown }, reply: import('fastify').FastifyReply) => {
+    const { id, itemId } = req.params as { id: string; itemId: string };
+    const result = fn(ctx.db, Number(id), Number(itemId));
+    if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
+    ctx.hub.publish({ type: 'work-items' });
+    return result.queue;
+  };
+  app.post('/api/queues/:id/items/:itemId/defer', editRoute(deferQueueItem));
+  app.delete('/api/queues/:id/items/:itemId', editRoute(removeFromQueue));
 }

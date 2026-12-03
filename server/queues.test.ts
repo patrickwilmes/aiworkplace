@@ -193,3 +193,77 @@ describe('Specifying order rule and Worktree gate', () => {
     expect((await view(app, queue.id)).items.map((i: { specifyNext: boolean }) => i.specifyNext)).toEqual([false, true]);
   });
 });
+
+describe('Defer to end and remove from Queue', () => {
+  const setup = async (entries: string) => {
+    const t = await testApp();
+    close = () => t.app.close();
+    const { queue } = (await create(t.app, { entries })).json();
+    for (const i of queue.items) {
+      t.app.ctx.db.db.insert(links).values({ workItemId: i.id, repoPath: '/r', branch: `b${i.id}`, worktreePath: `/wt/${i.id}`, createdAt: 1 }).run();
+    }
+    return { app: t.app, queue };
+  };
+  const defer = (app: App, q: number, id: number) =>
+    app.inject({ method: 'POST', url: `/api/queues/${q}/items/${id}/defer`, headers: HOST });
+  const remove = (app: App, q: number, id: number) =>
+    app.inject({ method: 'DELETE', url: `/api/queues/${q}/items/${id}`, headers: HOST });
+  const move = (app: App, id: number, status: string) =>
+    app.inject({ method: 'PATCH', url: `/api/work-items/${id}`, headers: HOST, payload: { status } });
+  const keys = (q: { items: Array<{ key: string }> }) => q.items.map((i) => i.key);
+
+  it('moves a deferred item to the end and marks it Deferred', async () => {
+    const { app, queue } = await setup('a\nb\nc');
+    const res = await defer(app, queue.id, queue.items[0].id);
+    expect(res.statusCode).toBe(200);
+    expect(keys(res.json())).toEqual(['Q-2', 'Q-3', 'Q-1']);
+    expect(res.json().items.map((i: { deferred: boolean }) => i.deferred)).toEqual([false, false, true]);
+  });
+
+  it('a Deferred item no longer blocks later items from Specifying', async () => {
+    const { app, queue } = await setup('a\nb\nc');
+    const [a, b, c] = queue.items;
+    expect((await move(app, c.id, 'Specifying')).statusCode).toBe(409);
+    await defer(app, queue.id, a.id);
+    await defer(app, queue.id, b.id);
+    expect((await move(app, c.id, 'Specifying')).statusCode).toBe(200);
+  });
+
+  it('a Deferred item comes around again once it is at Specifying', async () => {
+    const { app, queue } = await setup('a\nb');
+    const [a] = queue.items;
+    await defer(app, queue.id, a.id);
+    expect((await move(app, a.id, 'Specifying')).statusCode).toBe(409);
+    const [, b] = queue.items;
+    await move(app, b.id, 'Specifying');
+    await move(app, b.id, 'Ready');
+    expect((await move(app, a.id, 'Specifying')).statusCode).toBe(200);
+    const view = (await app.inject({ method: 'GET', url: `/api/queues/${queue.id}`, headers: HOST })).json();
+    expect(view.items.find((i: { id: number }) => i.id === a.id).deferred).toBe(false);
+  });
+
+  it('removing keeps the Work Item and its Status and closes ranks', async () => {
+    const { app, queue } = await setup('a\nb\nc');
+    const [a, b] = queue.items;
+    const res = await remove(app, queue.id, a.id);
+    expect(res.statusCode).toBe(200);
+    expect(keys(res.json())).toEqual(['Q-2', 'Q-3']);
+    expect(res.json().items.map((i: { position: number }) => i.position)).toEqual([0, 1]);
+    const items = await workItems(app);
+    expect(items).toHaveLength(3);
+    expect(items.find((i) => i.key === 'Q-1')!.status).toBe('Inbox');
+    expect((await move(app, a.id, 'Specifying')).statusCode).toBe(200);
+  });
+
+  it('404s for an item that is not in the Queue', async () => {
+    const { app, queue } = await setup('a');
+    expect((await defer(app, queue.id, 999)).statusCode).toBe(404);
+    expect((await remove(app, 999, queue.items[0].id)).statusCode).toBe(404);
+  });
+
+  it('offers no other way to reorder items', async () => {
+    const { app, queue } = await setup('a\nb');
+    const res = await app.inject({ method: 'PATCH', url: `/api/queues/${queue.id}/items/${queue.items[1].id}`, headers: HOST, payload: { position: 0 } });
+    expect(res.statusCode).toBe(404);
+  });
+});

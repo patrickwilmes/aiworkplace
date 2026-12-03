@@ -145,4 +145,5 @@ export const queueItems = sqliteTable('queue_items', {
   workItemId: integer('work_item_id').primaryKey().references(() => workItems.id, { onDelete: 'cascade' }),
   queueId: integer('queue_id').notNull().references(() => queues.id, { onDelete: 'cascade' }),
   position: integer('position').notNull(),
+  deferred: integer('deferred', { mode: 'boolean' }).notNull().default(false),
 });

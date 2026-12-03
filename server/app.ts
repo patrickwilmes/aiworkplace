@@ -28,7 +28,7 @@ import { computeDerived } from './derived.ts';
 import { computeAttention } from './attention.ts';
 import { blockedBody, decideTransition, needsAcknowledgementBody } from './transitions.ts';
 import { registerArchiveRoutes } from './routes/archive.ts';
-import { specifyingBlock } from './queues.ts';
+import { clearDeferred, specifyingBlock } from './queues.ts';
 import { registerQueueRoutes } from './routes/queues.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerWorktreeRoutes } from './routes/worktrees.ts';
@@ -472,6 +472,7 @@ export async function buildApp(opts: AppOptions) {
     if (!item) return reply.code(404).send(notFound);
     if (parsed.data.status !== undefined) resetForBackwardMove(ctx.db, item.id, before.status, parsed.data.status, ctx.config.load());
     recordSkips(ctx.db, item.id, skipped);
+    if (parsed.data.status === 'Specifying') clearDeferred(ctx.db, item.id);
     ctx.hub.publish({ type: 'work-items' });
     return item;
   });
