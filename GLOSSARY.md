@@ -107,6 +107,26 @@ The surfaced subset of Work Items with something the user must act on: failing P
 The act of retiring a finished Work Item: its local changes are preserved, its Worktrees are deleted, and it leaves the active views.
 _Avoid_: Close, delete, clean up
 
+**Sprint Review**:
+An opt-in mode, switched on in Settings, in which the user brackets stretches of work into Sprints and presents them from the Dashboard. While it is on, Archive happens only by ending a Sprint, never by hand.
+_Avoid_: Sprint mode, work mode
+
+**Sprint**:
+A period the user starts and ends by hand, with an optional name. It collects every Work Item that changed between start and end. Only one is active at a time. Purely local: unrelated to a Jira sprint, which stays a Ticket Default.
+_Avoid_: Iteration, Jira sprint
+
+**Explicit Member**:
+A Work Item the user added to the active Sprint by hand, typically because work began before the Sprint was started. It stays in until removed and is always shown on the Dashboard under its Status, even if it was already Done before the Sprint began.
+_Avoid_: Pinned item, backfilled item
+
+**Snapshot**:
+The frozen record of an ended Sprint: which Work Items it covered, how they were grouped, and what was said about each. It never changes afterwards and can be reopened from the Dashboard.
+_Avoid_: Report, export
+
+**Dashboard**:
+The top-level view of a Sprint, live while the Sprint is active and a Snapshot once it has ended. Shows Work Items that reached Done first, then the rest by Status, and never Archived items.
+_Avoid_: Board, report
+
 **Feedback**:
 A bug report or feature request about this app itself, written by the user inside the app and filed as a GitHub issue on the app's own repository. Unrelated to Tickets (Jira) and Work Items.
 _Avoid_: Ticket, Work Item, report
