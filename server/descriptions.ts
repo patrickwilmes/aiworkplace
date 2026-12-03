@@ -6,10 +6,10 @@ import { links, workItemDescriptions, workItems } from './db/schema.ts';
 import { explicitMemberIds } from './sprints.ts';
 import { managedMap } from './repos.ts';
 
-export const MAX_DIFF_CHARS = 24_000;
+const MAX_DIFF_CHARS = 24_000;
 const MAX_SPEC_CHARS = 8_000;
 export const COMMIT_MARK = '\u0001COMMIT ';
-export const GENERATED_FILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|go\.sum|composer\.lock|Gemfile\.lock|dist\/|build\/|node_modules\/)|\.(lock|min\.js|min\.css|map|snap)$|\.generated\./;
+const GENERATED_FILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|go\.sum|composer\.lock|Gemfile\.lock|dist\/|build\/|node_modules\/)|\.(lock|min\.js|min\.css|map|snap)$|\.generated\./;
 export const TRUNCATION_NOTE = 'The input was truncated, so this description may be incomplete.';
 
 export const getDescription = (ctx: AppContext, workItemId: number): WorkItemDescription => {

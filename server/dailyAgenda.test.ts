@@ -1,4 +1,3 @@
-import { afterAll } from 'vitest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OllamaClient, OllamaRequest } from './ollama.ts';
 import fs from 'node:fs';
