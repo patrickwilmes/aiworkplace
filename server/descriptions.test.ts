@@ -24,6 +24,7 @@ function fakeOllama(mode: 'ok' | 'timeout' | 'unavailable' = 'ok') {
       if (f.mode === 'unavailable') throw new Error('ECONNREFUSED');
       return `Canned description ${f.requests.length}`;
     },
+    async listModels() { return []; },
   };
   return f;
 }

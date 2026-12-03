@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { CHECKLIST_ITEM_MAX, effectiveStatuses, Settings, SettingsResponse, WORK_ITEM_STATUSES, type WorkItemStatus } from '@shared/schemas';
+import { modelOptions } from '@shared/ollamaModels';
 import { apiGet, apiSend } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -101,6 +103,39 @@ function ChecklistEditor({ status, items }: { status: WorkItemStatus; items: Ite
   );
 }
 
+const ModelList = z.object({ models: z.array(z.string()) });
+
+/** Ollama host and a model dropdown of what is installed on the host typed in the form. Ollama being down never blocks saving. */
+function OllamaFields({ host: savedHost, model: savedModel }: { host: string; model: string }) {
+  const [host, setHost] = useState(savedHost);
+  const models = useQuery({
+    queryKey: ['ollama-models', host],
+    queryFn: () => apiGet(`/api/ollama/models?host=${encodeURIComponent(host)}`, ModelList),
+    retry: false,
+  });
+  const options = modelOptions(models.data?.models ?? [], savedModel);
+  return (
+    <>
+      <Field label="Ollama host" hint="Local model used to describe Sprint work. Nothing is sent to a cloud model.">
+        <Input name="ollamaHost" defaultValue={savedHost} required onBlur={(e) => setHost(e.target.value.trim() || savedHost)} />
+      </Field>
+      <Field label="Ollama model">
+        <div>
+          <select name="ollamaModel" defaultValue={savedModel} className="h-9 w-full rounded-[var(--radius)] border border-border bg-background px-3 text-sm">
+            {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+          {models.isError && (
+            <p role="alert" className="mt-1 text-xs text-destructive">
+              Could not list models: {models.error.message}{' '}
+              <Button variant="outline" type="button" onClick={() => void models.refetch()}>Retry</Button>
+            </p>
+          )}
+        </div>
+      </Field>
+    </>
+  );
+}
+
 /** One Ticket Default per line: `Label | customfield_id | raw JSON value`. */
 function parseTicketDefaults(text: string) {
   return lines(text).map((line) => {
@@ -184,8 +219,7 @@ export function SettingsPage() {
           </Field>
           <Field label="Stale after (days)"><Input name="stalenessDays" type="number" min={1} defaultValue={data.stalenessDays} required /></Field>
           <Field label="Poll interval (minutes)"><Input name="pollIntervalMinutes" type="number" min={1} defaultValue={data.pollIntervalMinutes} required /></Field>
-          <Field label="Ollama host" hint="Local model used to describe Sprint work. Nothing is sent to a cloud model."><Input name="ollamaHost" defaultValue={data.ollamaHost} required /></Field>
-          <Field label="Ollama model"><Input name="ollamaModel" defaultValue={data.ollamaModel} required /></Field>
+          <OllamaFields host={data.ollamaHost} model={data.ollamaModel} />
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input name="awaitingDeployEnabled" type="checkbox" defaultChecked={data.awaitingDeployEnabled} />
