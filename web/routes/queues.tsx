@@ -102,7 +102,9 @@ export function QueuesPage() {
   );
 }
 
-function AddToQueue({ queueId, onAdd, pending }: { queueId: number; onAdd: (source: { workItemId: number } | { ticketKey: string }) => void; pending: boolean }) {
+type QueueSource = { workItemId: number } | { ticketKey: string };
+
+function AddToQueue({ queueId, onAdd, pending }: { queueId: number; onAdd: (source: QueueSource) => void; pending: boolean }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const items = useQuery({ queryKey: ['work-items'], queryFn: () => apiGet('/api/work-items', WorkItemList), enabled: open });
@@ -181,7 +183,7 @@ export function QueueDetailPage({ id, rejected }: { id: string; rejected: Reject
   });
 
   const add = useMutation({
-    mutationFn: (source: { workItemId: number } | { ticketKey: string }) => apiSend('POST', `/api/queues/${id}/items`, source, QueueView),
+    mutationFn: (source: QueueSource) => apiSend('POST', `/api/queues/${id}/items`, source, QueueView),
     onSuccess: () => {
       setActionError(null);
       void qc.invalidateQueries({ queryKey: ['queues'] });
