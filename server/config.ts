@@ -23,6 +23,7 @@ export function defaultSettings(): Settings {
     pollIntervalMinutes: 5,
     awaitingDeployEnabled: false,
     sprintReviewEnabled: false,
+    dailyAgendaEnabled: false,
     ollamaHost: 'localhost:11434',
     ollamaModel: 'llama3.2',
     checklists: {},

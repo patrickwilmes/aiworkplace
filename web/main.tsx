@@ -5,12 +5,13 @@ import {
   Link, Outlet, useLocation, RouterProvider, createRootRoute, createRoute, createRouter,
 } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { CurrentSprintResponse, HealthResponse, type CreateQueueResponse } from '@shared/schemas';
+import { CurrentSprintResponse, HealthResponse, SettingsResponse, type CreateQueueResponse } from '@shared/schemas';
 import { apiGet } from './lib/api';
 import { FeedbackBubble } from './components/feedback';
 import { ThemeToggle } from './components/theme-toggle';
 import { useKeyboardShortcuts } from './lib/shortcuts';
 import { useLiveUpdates } from './lib/live';
+import { DailyAgendaPage } from './routes/daily-agenda';
 import { DashboardPage } from './routes/dashboard';
 import { InboxPage } from './routes/inbox';
 import { QueueDetailPage, QueuesPage } from './routes/queues';
@@ -37,6 +38,7 @@ function ServerBanner() {
 
 function Root() {
   const sprint = useQuery({ queryKey: ['sprints', 'current'], queryFn: () => apiGet('/api/sprints/current', CurrentSprintResponse) });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
   useLiveUpdates();
   useKeyboardShortcuts();
   return (
@@ -51,6 +53,9 @@ function Root() {
           <Link to="/" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }} activeOptions={{ exact: true }}>Work Items</Link>
           {sprint.data?.enabled && (
             <Link to="/dashboard" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Dashboard</Link>
+          )}
+          {settings.data?.dailyAgendaEnabled && (
+            <Link to="/daily-agenda" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Daily Agenda</Link>
           )}
           <Link to="/inbox" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Inbox</Link>
           <Link to="/queues" className={navLink} activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>Queues</Link>
@@ -103,6 +108,7 @@ const detailRoute = createRoute({
   },
 });
 const dashboardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: DashboardPage });
+const dailyAgendaRoute = createRoute({ getParentRoute: () => rootRoute, path: '/daily-agenda', component: DailyAgendaPage });
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: InboxPage });
 const queuesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/queues', component: QueuesPage });
 const queueDetailRoute = createRoute({
@@ -128,7 +134,7 @@ const worktreeRoute = createRoute({
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, dashboardRoute, inboxRoute, queuesRoute, queueDetailRoute, reposRoute, settingsRoute, setupRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, detailRoute, worktreeRoute, dashboardRoute, dailyAgendaRoute, inboxRoute, queuesRoute, queueDetailRoute, reposRoute, settingsRoute, setupRoute]),
   defaultErrorComponent: RouteError,
   defaultNotFoundComponent: NotFound,
   defaultPendingComponent: Pending,
