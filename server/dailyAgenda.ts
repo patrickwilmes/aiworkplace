@@ -3,6 +3,8 @@ import { AGENDA_WINDOW_MS } from '../shared/dailyAgenda.ts';
 import type { AgendaStatus, GenerateAgendaResult, StoredAgenda } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
 import { OllamaUnreachableError } from './ollama.ts';
+import type { MergeRequestActivity } from './forge.ts';
+import { parseMrRef } from './worktrees.ts';
 import { COMMIT_MARK, TRUNCATION_NOTE, trimLog, type Input } from './descriptions.ts';
 import { dailyAgenda, links, workItemChanges, workItems } from './db/schema.ts';
 
@@ -17,7 +19,34 @@ export const getAgenda = (ctx: AppContext): StoredAgenda | null => {
   return r ? { text: r.text, generatedAt: r.generatedAt, windowStart: r.windowStart, model: r.model } : null;
 };
 
-interface Changed { item: typeof workItems.$inferSelect; lastChange: number; commits: Input }
+interface MrInfo { activity: MergeRequestActivity[]; unavailable: boolean }
+interface Changed { item: typeof workItems.$inferSelect; lastChange: number; commits: Input; mr: MrInfo }
+
+const MR_UNAVAILABLE = 'Merge Request information unavailable';
+
+/** Live Merge Request activity in the window for every linked Merge Request. Nothing is stored (ADR 0003); a Forge failure only flags the item. */
+async function windowMrActivity(ctx: AppContext, workItemId: number, windowStart: number): Promise<MrInfo> {
+  const out: MrInfo = { activity: [], unavailable: false };
+  const rows = ctx.db.db.select().from(links).where(eq(links.workItemId, workItemId)).orderBy(links.id).all();
+  for (const l of rows) {
+    const mr = parseMrRef(l.mrRef);
+    if (!mr) continue;
+    const adapter = mr.forge === 'gitlab' ? ctx.glab : ctx.gh;
+    try {
+      const a = await adapter.readMergeRequestActivity(l.repoPath, mr.number, windowStart);
+      if (a.lastAt > 0) out.activity.push(a);
+    } catch {
+      out.unavailable = true;
+    }
+  }
+  return out;
+}
+
+const describeMr = (a: MergeRequestActivity): string => {
+  const events = [a.opened && 'opened', a.merged && 'merged', a.closed && 'closed'].filter(Boolean).join(', ');
+  const comments = a.comments.map((c) => `  - review comment ${c.own ? 'I posted' : `received from ${c.author}`}: ${c.body.replace(/\s+/g, ' ').slice(0, 300)}`);
+  return [`- ${a.title}${events ? ` (${events} in the window)` : ''}`, ...comments].join('\n');
+};
 
 const NO_COMMITS: Input = { messages: [], files: [], truncated: false };
 
@@ -69,9 +98,10 @@ async function changedItem(ctx: AppContext, item: typeof workItems.$inferSelect,
   const last = ctx.db.db.select({ m: sql<number | null>`max(${workItemChanges.at})` }).from(workItemChanges)
     .where(and(eq(workItemChanges.workItemId, item.id), gte(workItemChanges.at, windowStart))).get()?.m ?? 0;
   const { input, latest } = await windowCommits(ctx, item.id, windowStart, now);
-  const lastChange = Math.max(last, item.updatedAt >= windowStart ? item.updatedAt : 0, latest);
+  const mr = await windowMrActivity(ctx, item.id, windowStart);
+  const lastChange = Math.max(last, item.updatedAt >= windowStart ? item.updatedAt : 0, latest, ...mr.activity.map((a) => a.lastAt));
   if (lastChange === 0) return null;
-  return { item, lastChange, commits: input.messages.length ? input : NO_COMMITS };
+  return { item, lastChange, commits: input.messages.length ? input : NO_COMMITS, mr };
 }
 
 /** Work Items (Archived included) with a change log entry, an update time or an own commit inside the window, newest change first. */
@@ -87,7 +117,7 @@ async function changedItems(ctx: AppContext, windowStart: number, now: number): 
 const describeChange = (c: typeof workItemChanges.$inferSelect): string =>
   c.kind === 'status' ? `moved to ${c.toStatus}` : c.kind.replace(/_/g, ' ');
 
-function prompt(ctx: AppContext, { item, commits }: Changed, windowStart: number): string {
+function prompt(ctx: AppContext, { item, commits, mr }: Changed, windowStart: number): string {
   const entries = ctx.db.db.select().from(workItemChanges)
     .where(and(eq(workItemChanges.workItemId, item.id), gte(workItemChanges.at, windowStart)))
     .orderBy(asc(workItemChanges.at)).all();
@@ -98,6 +128,8 @@ function prompt(ctx: AppContext, { item, commits }: Changed, windowStart: number
     commits.messages.length ? `Commits:\n${commits.messages.map((m) => `- ${m}`).join('\n')}` : '',
     commits.files.length ? `Code changes:\n${commits.files.join('\n')}` : '',
     commits.truncated ? 'Note: the code changes were truncated.' : '',
+    mr.activity.length ? `Merge Requests:\n${mr.activity.map(describeMr).join('\n')}` : '',
+    mr.unavailable ? `Note: ${MR_UNAVAILABLE}.` : '',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -119,6 +151,7 @@ async function renderSection(ctx: AppContext, c: Changed, windowStart: number, m
   try {
     let bullets = (await ctx.ollama.generate({ host: ollamaHost, model, prompt: prompt(ctx, c, windowStart) })).trim();
     if (c.commits.truncated) bullets = `${bullets}\n\n_${TRUNCATION_NOTE}_`;
+    if (c.mr.unavailable) bullets = `${bullets}\n\n_${MR_UNAVAILABLE}_`;
     return { section: `${heading}\n\n${bullets}`, failure: null };
   } catch (e) {
     const message = e instanceof Error ? e.message : 'unknown error';
@@ -129,6 +162,8 @@ async function renderSection(ctx: AppContext, c: Changed, windowStart: number, m
     const facts = [
       ...entries.map((x) => `- ${describeChange(x)}`),
       ...c.commits.messages.map((m) => `- commit: ${m}`),
+      ...c.mr.activity.map(describeMr),
+      ...(c.mr.unavailable ? [`_${MR_UNAVAILABLE}_`] : []),
     ];
     const reason = message.replace(/\s+/g, ' ');
     return { section: `${heading}\n\n${NOT_GENERATED}${reason}_${facts.length ? `\n\n${facts.join('\n')}` : ''}`, failure: reason };

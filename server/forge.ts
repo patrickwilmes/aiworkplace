@@ -3,7 +3,8 @@ import { ExecError } from './exec.ts';
 import type { MergeRequestInfo, PipelineInfo } from '../shared/schemas.ts';
 import {
   countGithubUnresolved, countGitlabUnresolved, latestGitlabPipelineId, logTail, ParseError, parseGithubOpenMrs, parseGithubPr,
-  parseGithubRuns, parseGithubViewer, parseGitlabMr, parseGitlabOpenMr, parseGitlabPipeline, parseGitlabViewer, parseJson,
+  parseGithubMrActivity, parseGithubRuns, parseGithubViewer, parseGitlabMr, parseGitlabMrActivity, parseGitlabOpenMr, parseGitlabPipeline,
+  parseGitlabViewer, parseJson,
 } from './forgeRead.ts';
 
 export interface AuthStatus {
@@ -48,8 +49,23 @@ export interface ForgeAdapter {
   readMergeRequest(cwd: string, number: number): Promise<MergeRequestSnapshot>;
   /** Read-only: open Merge Requests updated since `updatedAfter` (ISO), with commits, and the signed-in account. */
   listOpenMergeRequests(cwd: string, updatedAfter: string): Promise<OpenMergeRequestListing>;
+  /** Read-only: whether the request was opened, merged or closed since `since` (epoch ms), and the review comments posted or received since then. */
+  readMergeRequestActivity(cwd: string, number: number, since: number): Promise<MergeRequestActivity>;
   /** Read-only: the tail of a CI job's log. */
   readJobLog(cwd: string, jobId: string, lines?: number): Promise<{ tail: string; truncated: boolean }>;
+}
+
+/** What happened to one Merge Request inside a time window. Read live and never stored (ADR 0003). */
+export interface MergeRequestActivity {
+  title: string;
+  url: string;
+  opened: boolean;
+  merged: boolean;
+  closed: boolean;
+  /** Review comments created in the window; `own` when the signed-in user wrote it, else received. */
+  comments: Array<{ author: string; own: boolean; body: string }>;
+  /** Latest in-window event time (epoch ms), 0 when nothing happened. */
+  lastAt: number;
 }
 
 export interface ForgeViewer {
@@ -154,6 +170,29 @@ function cliAdapter(cli: 'glab' | 'gh', runner: Runner): ForgeAdapter {
           commitsByNumber.set(number, (view as { commits?: unknown } | null)?.commits);
         }));
         return { viewer, mergeRequests: parseGithubOpenMrs(list, commitsByNumber) };
+      } catch (e) {
+        if (e instanceof ParseError) throw new ForgeCliError(`${cli}: ${e.message}`);
+        throw e;
+      }
+    },
+    async readMergeRequestActivity(cwd, number, since) {
+      const call = async (args: string[], what: string) => {
+        const r = await runner.run(cli, args, { cwd, timeoutMs: 45_000, maxBuffer: 32 * 1024 * 1024 });
+        if (r.exitCode !== 0) throw new ForgeCliError((r.stderr || r.stdout).trim() || `${cli} exited with ${r.exitCode}`);
+        return parseJson(r.stdout, what);
+      };
+      try {
+        if (cli === 'glab') {
+          const viewer = parseGitlabViewer(await call(['api', 'user'], 'glab api user'));
+          const base = `projects/:id/merge_requests/${number}`;
+          const mr = await call(['api', base], 'glab api merge request');
+          const notes = await call(['api', `${base}/notes?per_page=100&sort=desc&order_by=created_at`], 'glab api notes');
+          return parseGitlabMrActivity(mr, notes, viewer.login, since);
+        }
+        const viewer = parseGithubViewer(await call(['api', 'user'], 'gh api user'));
+        const pr = await call(['pr', 'view', String(number), '--json', 'title,url,createdAt,mergedAt,closedAt,comments,reviews'], 'gh pr view');
+        const inline = await call(['api', `repos/{owner}/{repo}/pulls/${number}/comments?per_page=100`], 'gh api pull comments');
+        return parseGithubMrActivity(pr, inline, viewer.login, since);
       } catch (e) {
         if (e instanceof ParseError) throw new ForgeCliError(`${cli}: ${e.message}`);
         throw e;

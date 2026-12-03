@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildApp, type AppOptions } from './app.ts';
 import { ExecError, type ExecResult, type Runner } from './exec.ts';
-import { ForgeCliError, type OpenMergeRequestListing, type AuthStatus, type CreateMergeRequestInput, type ForgeAdapter, type MergeRequestSnapshot } from './forge.ts';
+import { ForgeCliError, type OpenMergeRequestListing, type AuthStatus, type CreateMergeRequestInput, type ForgeAdapter, type MergeRequestActivity, type MergeRequestSnapshot } from './forge.ts';
 import { createMemorySecretStore } from './secrets.ts';
 
 export const PORT = 4011;
@@ -36,7 +36,7 @@ export function fakeForge(
   cli: 'glab' | 'gh',
   version: string | null,
   auth: AuthStatus = { ok: true, detail: 'ok' },
-): ForgeAdapter & { created: CreateMergeRequestInput[]; nextNumber: number; failWith: string | null; snapshot: MergeRequestSnapshot | null; reads: number; logs: Record<string, string>; open: OpenMergeRequestListing; listCalls: string[] } {
+): ForgeAdapter & { created: CreateMergeRequestInput[]; nextNumber: number; failWith: string | null; snapshot: MergeRequestSnapshot | null; reads: number; activity: MergeRequestActivity | null; activityCalls: number[]; logs: Record<string, string>; open: OpenMergeRequestListing; listCalls: string[] } {
   const f = {
     cli,
     created: [] as CreateMergeRequestInput[],
@@ -44,6 +44,8 @@ export function fakeForge(
     failWith: null as string | null,
     snapshot: null as MergeRequestSnapshot | null,
     reads: 0,
+    activity: null as MergeRequestActivity | null,
+    activityCalls: [] as number[],
     logs: {} as Record<string, string>,
     open: { viewer: { login: 'me', emails: ['me@example.com'] }, mergeRequests: [] } as OpenMergeRequestListing,
     listCalls: [] as string[],
@@ -57,6 +59,11 @@ export function fakeForge(
       if (f.failWith) throw new ForgeCliError(f.failWith);
       if (!f.snapshot) throw new ForgeCliError('no snapshot configured');
       return f.snapshot;
+    },
+    async readMergeRequestActivity(_cwd: string, number: number) {
+      f.activityCalls.push(number);
+      if (f.failWith) throw new ForgeCliError(f.failWith);
+      return f.activity ?? { title: '', url: '', opened: false, merged: false, closed: false, comments: [], lastAt: 0 };
     },
     async readJobLog(_cwd: string, jobId: string) {
       if (f.failWith) throw new ForgeCliError(f.failWith);
