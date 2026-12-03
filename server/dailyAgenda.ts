@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, or, sql } from 'drizzle-orm';
 import { AGENDA_WINDOW_MS } from '../shared/dailyAgenda.ts';
-import type { GenerateAgendaResult, StoredAgenda } from '../shared/schemas.ts';
+import type { AgendaStatus, GenerateAgendaResult, StoredAgenda } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
 import { dailyAgenda, workItemChanges, workItems } from './db/schema.ts';
 
@@ -46,13 +46,13 @@ function prompt(ctx: AppContext, { item }: Changed, windowStart: number): string
   ].join('\n\n');
 }
 
-/** Generates and stores the Agenda. Any model failure fails the whole run and keeps the previous Agenda. */
-export async function generateAgenda(ctx: AppContext, requestedModel?: string, now = Date.now()): Promise<GenerateAgendaResult> {
-  const windowStart = now - AGENDA_WINDOW_MS;
-  const changed = changedItems(ctx, windowStart);
-  if (changed.length === 0) return { state: 'nothing_changed' };
-  const { ollamaHost, ollamaModel } = ctx.config.load();
-  const model = requestedModel ?? ollamaModel;
+const runs = new WeakMap<AppContext, AgendaStatus>();
+
+export const agendaStatus = (ctx: AppContext): AgendaStatus =>
+  runs.get(ctx) ?? { running: false, completed: 0, total: 0, error: null };
+
+async function runGeneration(ctx: AppContext, changed: Changed[], windowStart: number, model: string, status: AgendaStatus): Promise<void> {
+  const { ollamaHost } = ctx.config.load();
   const sections: string[] = [];
   for (const c of changed) {
     let bullets: string;
@@ -62,9 +62,27 @@ export async function generateAgenda(ctx: AppContext, requestedModel?: string, n
       throw new AgendaError('ollama_unavailable', `The local model is not available: ${e instanceof Error ? e.message : 'unknown error'}`);
     }
     sections.push(`## ${c.item.key} ${c.item.title}\n\n${bullets}`);
+    status.completed += 1;
   }
   const agenda: StoredAgenda = { text: sections.join('\n\n'), generatedAt: Date.now(), windowStart, model };
   ctx.db.db.insert(dailyAgenda).values({ id: 1, ...agenda })
     .onConflictDoUpdate({ target: dailyAgenda.id, set: agenda }).run();
-  return { state: 'generated', agenda };
+}
+
+/**
+ * Starts generation in the background and returns at once. One run at a time. A failed run keeps the previous
+ * Agenda and records its reason in the status.
+ */
+export function startAgenda(ctx: AppContext, requestedModel?: string, now = Date.now()): GenerateAgendaResult {
+  if (agendaStatus(ctx).running) throw new AgendaError('already_running', 'A Daily Agenda is already being generated.', 409);
+  const windowStart = now - AGENDA_WINDOW_MS;
+  const changed = changedItems(ctx, windowStart);
+  if (changed.length === 0) return { state: 'nothing_changed' };
+  const model = requestedModel ?? ctx.config.load().ollamaModel;
+  const status: AgendaStatus = { running: true, completed: 0, total: changed.length, error: null };
+  runs.set(ctx, status);
+  void runGeneration(ctx, changed, windowStart, model, status)
+    .catch((e) => { status.error = e instanceof Error ? e.message : 'Generation failed.'; })
+    .finally(() => { status.running = false; });
+  return { state: 'started', total: changed.length };
 }

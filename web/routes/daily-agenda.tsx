@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate } from '@tanstack/react-router';
-import { AgendaResponse, GenerateAgendaResult, SettingsResponse } from '@shared/schemas';
+import { AgendaResponse, AgendaStatus, GenerateAgendaResult, SettingsResponse } from '@shared/schemas';
 import { windowLabel } from '@shared/dailyAgenda';
 import { apiGet, apiSend } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -12,9 +12,22 @@ export function DailyAgendaPage() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => apiGet('/api/settings', SettingsResponse) });
   const enabled = settings.data?.dailyAgendaEnabled === true;
   const stored = useQuery({ queryKey: ['daily-agenda'], queryFn: () => apiGet('/api/daily-agenda', AgendaResponse), enabled });
+  const progress = useQuery({
+    queryKey: ['daily-agenda-status'],
+    queryFn: () => apiGet('/api/daily-agenda/status', AgendaStatus),
+    enabled,
+    refetchInterval: (q) => (q.state.data?.running ? 1000 : false),
+  });
+  const run = progress.data;
+  const running = run?.running === true;
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) qc.invalidateQueries({ queryKey: ['daily-agenda'] });
+    wasRunning.current = running;
+  }, [running, qc]);
   const generate = useMutation({
     mutationFn: () => apiSend('POST', '/api/daily-agenda/generate', {}, GenerateAgendaResult),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['daily-agenda'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['daily-agenda-status'] }),
   });
 
   if (settings.isPending) return <p role="status" className="text-muted-foreground">Loading…</p>;
@@ -31,9 +44,18 @@ export function DailyAgendaPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-semibold">Daily Agenda</h1>
-      <Button type="button" onClick={() => generate.mutate()} disabled={generate.isPending}>
-        {generate.isPending ? 'Generating…' : 'Generate Daily Agenda'}
+      <Button type="button" onClick={() => generate.mutate()} disabled={generate.isPending || running}>
+        {running ? 'Generating…' : 'Generate Daily Agenda'}
       </Button>
+      {running && run && (
+        <p role="status" className="text-sm text-muted-foreground">{run.completed} of {run.total}</p>
+      )}
+      {!running && run?.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {run.error}{' '}
+          <Button type="button" variant="outline" onClick={() => generate.mutate()}>Retry</Button>
+        </p>
+      )}
       {generate.isError && (
         <p role="alert" className="text-sm text-destructive">
           {generate.error.message}{' '}

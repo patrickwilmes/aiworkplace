@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { GenerateAgendaBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
-import { AgendaError, generateAgenda, getAgenda } from '../dailyAgenda.ts';
+import { AgendaError, agendaStatus, getAgenda, startAgenda } from '../dailyAgenda.ts';
 
 export function registerDailyAgendaRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.addHook('preHandler', async (req, reply) => {
@@ -13,11 +13,13 @@ export function registerDailyAgendaRoutes(app: FastifyInstance, ctx: AppContext)
 
   app.get('/api/daily-agenda', async () => ({ enabled: true, agenda: getAgenda(ctx) }));
 
+  app.get('/api/daily-agenda/status', async () => agendaStatus(ctx));
+
   app.post('/api/daily-agenda/generate', async (req, reply) => {
     const body = GenerateAgendaBody.safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: 'invalid_body', message: 'The model name is invalid.' });
     try {
-      return await generateAgenda(ctx, body.data.model);
+      return reply.code(202).send(startAgenda(ctx, body.data.model));
     } catch (e) {
       if (e instanceof AgendaError) return reply.code(e.status).send({ error: e.code, message: e.message });
       throw e;
