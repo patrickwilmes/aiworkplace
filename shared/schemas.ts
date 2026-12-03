@@ -934,3 +934,21 @@ export const DashboardView = z.object({
   groups: z.array(z.object({ status: WorkItemStatus, items: z.array(DashboardItem) })),
 });
 export type DashboardView = z.infer<typeof DashboardView>;
+
+// ---------- Sprint Work Item detail (PRD #97) ----------
+
+export const DetailMergeRequest = z.object({
+  linkId: z.number().int(),
+  forge: Forge,
+  number: z.number().int(),
+  url: z.string(),
+  /** Null when the Forge could not be reached: the stored reference is shown alone (ADR 0003). */
+  state: z.enum(['open', 'merged', 'closed']).nullable(),
+});
+export type DetailMergeRequest = z.infer<typeof DetailMergeRequest>;
+
+export const WorkItemDetail = z.object({
+  references: ReferenceList,
+  mergeRequests: z.array(DetailMergeRequest),
+});
+export type WorkItemDetail = z.infer<typeof WorkItemDetail>;
