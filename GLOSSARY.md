@@ -127,6 +127,10 @@ _Avoid_: Report, export
 The top-level view of a Sprint, live while the Sprint is active and a Snapshot once it has ended. Shows Work Items that reached Done first, then the rest by Status, and never Archived items.
 _Avoid_: Board, report
 
+**Daily Agenda**:
+An opt-in page, switched on in Settings independently of Sprint Review, that turns the last 24 hours of work into a first-person bullet list grouped by Work Item, for reading aloud in a daily meeting. It covers every Work Item that changed in that rolling window, Archived ones included, and is written on demand by a local model the user picks on the page. It is kept until the user regenerates it.
+_Avoid_: Standup report, daily summary, Snapshot (a Snapshot is the frozen record of a Sprint)
+
 **Feedback**:
 A bug report or feature request about this app itself, written by the user inside the app and filed as a GitHub issue on the app's own repository. Unrelated to Tickets (Jira) and Work Items.
 _Avoid_: Ticket, Work Item, report
