@@ -59,7 +59,8 @@ describe('Generate a Daily Agenda', () => {
         if (f.failFor && req.prompt.includes(`Work item: ${f.failFor} `)) throw new Error('model exploded');
         return '- I did something';
       },
-      async listModels() { return []; }, async pull() {},
+      async listModels() { return []; },
+    async pull() {},
     };
     return f;
   };

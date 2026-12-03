@@ -220,6 +220,8 @@ export function SettingsPage() {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    // Choosing "Install another model…" is not a model: keep the saved one.
+    const pickedModel = String(f.get('ollamaModel')).trim();
     const parsed = Settings.safeParse({
       projectsRoot: String(f.get('projectsRoot')).trim(),
       gitlabHosts: lines(String(f.get('gitlabHosts'))),
@@ -237,7 +239,7 @@ export function SettingsPage() {
       sprintReviewEnabled: f.get('sprintReviewEnabled') === 'on',
       dailyAgendaEnabled: f.get('dailyAgendaEnabled') === 'on',
       ollamaHost: String(f.get('ollamaHost')).trim(),
-      ollamaModel: String(f.get('ollamaModel')).trim() === INSTALL_OTHER ? data.ollamaModel : String(f.get('ollamaModel')).trim(),
+      ollamaModel: pickedModel === INSTALL_OTHER ? data.ollamaModel : pickedModel,
     });
     if (!parsed.success) return setMessage({ ok: false, text: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     save.mutate(parsed.data);

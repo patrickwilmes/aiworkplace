@@ -21,7 +21,8 @@ function fakeOllama() {
       if (f.down) throw new Error('ECONNREFUSED');
       return 'Built the greeting';
     },
-    async listModels() { return []; }, async pull() {},
+    async listModels() { return []; },
+    async pull() {},
   };
   return f;
 }
