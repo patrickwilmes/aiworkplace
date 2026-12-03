@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 export interface Toast {
   id: number;
@@ -33,9 +33,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const show = useCallback((kind: Toast['kind'], message: string) => setToasts((t) => [...t, { id: nextId++, kind, message }]), []);
   const close = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
-  const value = useMemo(() => show, [show]);
   return (
-    <ToastContext.Provider value={value}>
+    <ToastContext.Provider value={show}>
       {children}
       <div aria-live="polite" className="fixed bottom-4 left-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
         {toasts.map((t) => <ToastItem key={t.id} toast={t} onClose={() => close(t.id)} />)}
