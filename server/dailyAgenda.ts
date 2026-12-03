@@ -2,6 +2,7 @@ import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { AGENDA_WINDOW_MS } from '../shared/dailyAgenda.ts';
 import type { AgendaStatus, GenerateAgendaResult, StoredAgenda } from '../shared/schemas.ts';
 import type { AppContext } from './app.ts';
+import { OllamaUnreachableError } from './ollama.ts';
 import { COMMIT_MARK, TRUNCATION_NOTE, trimLog, type Input } from './descriptions.ts';
 import { dailyAgenda, links, workItemChanges, workItems } from './db/schema.ts';
 
@@ -52,16 +53,20 @@ async function windowCommits(ctx: AppContext, workItemId: number, windowStart: n
 }
 
 /** Work Items (Archived included) with a change log entry, an update time or an own commit inside the window, newest change first. */
+async function changedItem(ctx: AppContext, item: typeof workItems.$inferSelect, windowStart: number, now: number): Promise<Changed | null> {
+  const last = ctx.db.db.select({ m: sql<number | null>`max(${workItemChanges.at})` }).from(workItemChanges)
+    .where(and(eq(workItemChanges.workItemId, item.id), gte(workItemChanges.at, windowStart))).get()?.m ?? 0;
+  const { input, latest } = await windowCommits(ctx, item.id, windowStart, now);
+  const lastChange = Math.max(last, item.updatedAt >= windowStart ? item.updatedAt : 0, latest);
+  if (lastChange === 0) return null;
+  return { item, lastChange, commits: input.messages.length ? input : NO_COMMITS };
+}
+
 async function changedItems(ctx: AppContext, windowStart: number, now: number): Promise<Changed[]> {
-  const { db } = ctx.db;
   const out: Changed[] = [];
-  for (const item of db.select().from(workItems).all()) {
-    const last = db.select({ m: sql<number | null>`max(${workItemChanges.at})` }).from(workItemChanges)
-      .where(and(eq(workItemChanges.workItemId, item.id), gte(workItemChanges.at, windowStart))).get()?.m ?? 0;
-    const { input, latest } = await windowCommits(ctx, item.id, windowStart, now);
-    const lastChange = Math.max(last, item.updatedAt >= windowStart ? item.updatedAt : 0, latest);
-    if (lastChange === 0) continue;
-    out.push({ item, lastChange, commits: input.messages.length ? input : NO_COMMITS });
+  for (const item of ctx.db.db.select().from(workItems).all()) {
+    const c = await changedItem(ctx, item, windowStart, now);
+    if (c) out.push(c);
   }
   return out.sort((a, b) => b.lastChange - a.lastChange);
 }
@@ -88,23 +93,59 @@ const runs = new WeakMap<AppContext, AgendaStatus>();
 export const agendaStatus = (ctx: AppContext): AgendaStatus =>
   runs.get(ctx) ?? { running: false, completed: 0, total: 0, error: null };
 
-async function runGeneration(ctx: AppContext, changed: Changed[], windowStart: number, model: string, status: AgendaStatus): Promise<void> {
+const NOT_GENERATED = '_Not generated: ';
+
+/** Keys of Work Items whose section carries the "not generated" marker. */
+export const notGeneratedKeys = (text: string): string[] =>
+  [...text.matchAll(/^## (\S+) .*\n\n_Not generated: /gm)].map((m) => m[1]!);
+
+/** One Work Item's section. A failed model call yields a "not generated" section with the raw facts; an unreachable Ollama throws. */
+async function renderSection(ctx: AppContext, c: Changed, windowStart: number, model: string): Promise<{ section: string; failure: string | null }> {
   const { ollamaHost } = ctx.config.load();
+  const heading = `## ${c.item.key} ${c.item.title}`;
+  try {
+    let bullets = (await ctx.ollama.generate({ host: ollamaHost, model, prompt: prompt(ctx, c, windowStart) })).trim();
+    if (c.commits.truncated) bullets = `${bullets}\n\n_${TRUNCATION_NOTE}_`;
+    return { section: `${heading}\n\n${bullets}`, failure: null };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'unknown error';
+    if (e instanceof OllamaUnreachableError) throw new AgendaError('ollama_unavailable', `The local model is not available: ${message}`);
+    const entries = ctx.db.db.select().from(workItemChanges)
+      .where(and(eq(workItemChanges.workItemId, c.item.id), gte(workItemChanges.at, windowStart)))
+      .orderBy(asc(workItemChanges.at)).all();
+    const facts = [
+      ...entries.map((x) => `- ${describeChange(x)}`),
+      ...c.commits.messages.map((m) => `- commit: ${m}`),
+    ];
+    const reason = message.replace(/\s+/g, ' ');
+    return { section: `${heading}\n\n${NOT_GENERATED}${reason}_${facts.length ? `\n\n${facts.join('\n')}` : ''}`, failure: reason };
+  }
+}
+
+async function runGeneration(ctx: AppContext, changed: Changed[], windowStart: number, model: string, status: AgendaStatus): Promise<void> {
   const sections: string[] = [];
   for (const c of changed) {
-    let bullets: string;
-    try {
-      bullets = (await ctx.ollama.generate({ host: ollamaHost, model, prompt: prompt(ctx, c, windowStart) })).trim();
-    } catch (e) {
-      throw new AgendaError('ollama_unavailable', `The local model is not available: ${e instanceof Error ? e.message : 'unknown error'}`);
-    }
-    if (c.commits.truncated) bullets = `${bullets}\n\n_${TRUNCATION_NOTE}_`;
-    sections.push(`## ${c.item.key} ${c.item.title}\n\n${bullets}`);
+    sections.push((await renderSection(ctx, c, windowStart, model)).section);
     status.completed += 1;
   }
   const agenda: StoredAgenda = { text: sections.join('\n\n'), generatedAt: Date.now(), windowStart, model };
   ctx.db.db.insert(dailyAgenda).values({ id: 1, ...agenda })
     .onConflictDoUpdate({ target: dailyAgenda.id, set: agenda }).run();
+}
+
+/** Regenerates one "not generated" Work Item with the stored window and model and replaces only its section. */
+export async function retryAgendaItem(ctx: AppContext, key: string, now = Date.now()): Promise<void> {
+  if (agendaStatus(ctx).running) throw new AgendaError('already_running', 'A Daily Agenda is already being generated.', 409);
+  const stored = getAgenda(ctx);
+  if (!stored || !notGeneratedKeys(stored.text).includes(key)) throw new AgendaError('not_retryable', 'That Work Item has no failed section to retry.', 404);
+  const item = ctx.db.db.select().from(workItems).where(eq(workItems.key, key)).get();
+  const changed = item ? await changedItem(ctx, item, stored.windowStart, now) : null;
+  if (!changed) throw new AgendaError('not_retryable', 'That Work Item has nothing to regenerate.', 404);
+  const { section, failure } = await renderSection(ctx, changed, stored.windowStart, stored.model);
+  if (failure) throw new AgendaError('generation_failed', failure);
+  const parts = stored.text.split(/^(?=## )/m).map((p) => p.trimEnd());
+  const text = parts.map((p) => (p.startsWith(`## ${key} `) ? section : p)).join('\n\n');
+  ctx.db.db.update(dailyAgenda).set({ text }).where(eq(dailyAgenda.id, 1)).run();
 }
 
 /**

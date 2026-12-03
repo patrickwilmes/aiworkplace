@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { OllamaClient, OllamaRequest } from './ollama.ts';
+import { OllamaUnreachableError, type OllamaClient, type OllamaRequest } from './ollama.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bootLinked, fixture, git, runner } from './gitfixture.ts';
@@ -50,12 +50,13 @@ describe('Daily Agenda switch', () => {
 describe('Generate a Daily Agenda', () => {
   const HOUR = 3_600_000;
   const fake = (mode: 'ok' | 'down' | 'slow' = 'ok') => {
-    const f: OllamaClient & { mode: typeof mode; requests: OllamaRequest[]; release: () => void; gate: Promise<void> } = {
-      mode, requests: [], release: () => {}, gate: Promise.resolve(),
+    const f: OllamaClient & { failFor: string | null; mode: typeof mode; requests: OllamaRequest[]; release: () => void; gate: Promise<void> } = {
+      mode, failFor: null, requests: [], release: () => {}, gate: Promise.resolve(),
       async generate(req) {
         f.requests.push(req);
         if (f.mode === 'slow') await f.gate;
-        if (f.mode === 'down') throw new Error('ECONNREFUSED');
+        if (f.mode === 'down') throw new OllamaUnreachableError('ECONNREFUSED');
+        if (f.failFor && req.prompt.includes(`Work item: ${f.failFor} `)) throw new Error('model exploded');
         return '- I did something';
       },
     };
@@ -144,6 +145,36 @@ describe('Generate a Daily Agenda', () => {
     expect(res.statusCode).toBe(502);
     expect(res.json().message).toContain('not available');
     expect(await read(app)).toEqual(good);
+  });
+
+  it('marks one failing Work Item as not generated, writes the others, and retries just that one', async () => {
+    const { app, ollama } = await bootWith();
+    await item(app, 'A-1', 1);
+    await item(app, 'B-1', 2);
+    ollama.failFor = 'B-1';
+    const agenda = (await gen(app)).json().agenda;
+    expect(agenda.text).toContain('## A-1 Title A-1\n\n- I did something');
+    expect(agenda.text).toContain('## B-1 Title B-1\n\n_Not generated: model exploded_');
+    expect(agenda.text).toContain('- moved to In progress');
+    const listed = (await app.inject({ method: 'GET', url: '/api/daily-agenda', headers: HOST })).json();
+    expect(listed.notGenerated).toEqual(['B-1']);
+    expect(listed.agenda).toEqual(agenda);
+
+    const retry = () => app.inject({ method: 'POST', url: '/api/daily-agenda/items/B-1/retry', headers: HOST });
+    expect((await retry()).statusCode).toBe(502);
+    expect((await read(app)).text).toBe(agenda.text);
+
+    ollama.failFor = null;
+    ollama.requests.length = 0;
+    expect((await retry()).statusCode).toBe(200);
+    expect(ollama.requests).toHaveLength(1);
+    const fixed = await read(app);
+    expect(fixed.text).toContain('## B-1 Title B-1\n\n- I did something');
+    expect(fixed.text).toContain('## A-1 Title A-1\n\n- I did something');
+    expect(fixed.text).not.toContain('Not generated');
+    expect(fixed.model).toBe(agenda.model);
+    expect(fixed.windowStart).toBe(agenda.windowStart);
+    expect((await retry()).statusCode).toBe(404);
   });
 
   it('runs in the background with progress, rejects a second start and stores the Agenda when finished', async () => {
