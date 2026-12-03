@@ -54,7 +54,6 @@ async function workItemsWithCommits(ctx: AppContext, startMs: number, endMs: num
   const found = new Set<number>();
   const rows = ctx.db.db.select().from(links).all();
   await Promise.all(rows.map(async (l) => {
-    if (found.has(l.workItemId)) return;
     const r = await ctx.runner.run(
       'git',
       ['log', '-n', '1', '--format=%H', `--after=@${Math.floor(startMs / 1000)}`, `--before=@${Math.ceil(endMs / 1000)}`, `refs/heads/${l.branch}`, '--'],
