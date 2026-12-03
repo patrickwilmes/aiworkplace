@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { JiraClient } from './jira.ts';
 import { HOST, testApp } from './testutil.ts';
 
 let close: (() => Promise<unknown>) | undefined;
@@ -68,5 +69,60 @@ describe('create a Queue from pasted entries', () => {
     const view = (await app.inject({ method: 'GET', url: `/api/queues/${queue.id}`, headers: HOST })).json();
     expect(view.items.map((i: { status: string }) => i.status)).toEqual(['Specifying', 'Inbox']);
     expect((await app.inject({ method: 'GET', url: '/api/queues/999', headers: HOST })).statusCode).toBe(404);
+  });
+});
+
+describe('add existing Work Items and Inbox Tickets to a Queue', () => {
+  const add = (app: App, id: number, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: `/api/queues/${id}/items`, headers: HOST, payload });
+  const mkItem = async (app: App, key: string, status = 'Ready') =>
+    (await app.inject({ method: 'POST', url: '/api/work-items', headers: HOST, payload: { key, title: key, status } })).json();
+
+  it('appends a Work Item of any Status at the end, Status unchanged', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a' })).json();
+    const w = await mkItem(app, 'W-1', 'In progress');
+    const res = await add(app, queue.id, { workItemId: w.id });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().items.map((i: { key: string; status: string }) => [i.key, i.status])).toEqual([['Q-1', 'Inbox'], ['W-1', 'In progress']]);
+  });
+
+  it('refuses a Work Item already in a Queue', async () => {
+    const app = await boot();
+    const a = (await create(app, { entries: 'a' })).json().queue;
+    const b = (await create(app, { entries: 'b' })).json().queue;
+    const res = await add(app, b.id, { workItemId: a.items[0].id });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toMatch(/already in a Queue/);
+    expect((await add(app, a.id, { workItemId: a.items[0].id })).statusCode).toBe(409);
+  });
+
+  it('turns an Inbox Ticket into a Work Item with the Ticket linked', async () => {
+    const jiraClient = (): JiraClient => ({
+      search: async () => [{ key: 'P-1', summary: 'Do it', status: 'To Do' }],
+      createIssue: async () => ({ key: 'X-1' }),
+    });
+    const t = await testApp({ jiraClient });
+    close = () => t.app.close();
+    const s = (await t.app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json();
+    await t.app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...s, jiraTokenSet: undefined, jiraHost: 'jira.example.com', jiraEmail: 'me@example.com' } });
+    await t.app.inject({ method: 'PUT', url: '/api/settings/jira-token', headers: HOST, payload: { token: 'tok' } });
+    await t.app.inject({ method: 'POST', url: '/api/inbox/sync', headers: HOST });
+    const { queue } = (await create(t.app, { entries: 'a' })).json();
+    const res = await add(t.app, queue.id, { ticketKey: 'P-1' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().items.map((i: { key: string }) => i.key)).toEqual(['Q-1', 'P-1']);
+    const items = (await t.app.inject({ method: 'GET', url: '/api/work-items', headers: HOST })).json() as Array<{ key: string; jiraKey: string | null }>;
+    expect(items.find((i) => i.key === 'P-1')?.jiraKey).toBe('P-1');
+    expect((await add(t.app, queue.id, { ticketKey: 'P-1' })).statusCode).toBe(409);
+    expect((await add(t.app, queue.id, { ticketKey: 'NOPE-1' })).statusCode).toBe(404);
+  });
+
+  it('404s for an unknown Queue or Work Item and 400s a bad body', async () => {
+    const app = await boot();
+    const { queue } = (await create(app, { entries: 'a' })).json();
+    expect((await add(app, 999, { workItemId: 1 })).statusCode).toBe(404);
+    expect((await add(app, queue.id, { workItemId: 999 })).statusCode).toBe(404);
+    expect((await add(app, queue.id, {})).statusCode).toBe(400);
   });
 });

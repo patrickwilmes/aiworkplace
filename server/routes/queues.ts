@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import { CreateQueueBody } from '../../shared/schemas.ts';
+import { AddQueueItemBody, CreateQueueBody } from '../../shared/schemas.ts';
 import type { AppContext } from '../app.ts';
-import { createQueue, listQueues, queueView } from '../queues.ts';
+import { addToQueue, createQueue, listQueues, queueView } from '../queues.ts';
 
 export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/queues', async () => listQueues(ctx.db));
@@ -18,5 +18,15 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext): void
     const result = createQueue(ctx.db, parsed.data.name, parsed.data.entries);
     ctx.hub.publish({ type: 'work-items' });
     return reply.code(201).send(result);
+  });
+
+  app.post('/api/queues/:id/items', async (req, reply) => {
+    const parsed = AddQueueItemBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_queue_item', message: z.prettifyError(parsed.error) });
+    const result = addToQueue(ctx.db, Number((req.params as { id: string }).id), parsed.data);
+    if (!result.ok) return reply.code(result.code).send({ error: result.error, message: result.message });
+    ctx.hub.publish({ type: 'work-items' });
+    ctx.hub.publish({ type: 'inbox' });
+    return reply.code(201).send(result.queue);
   });
 }
